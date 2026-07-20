@@ -12,14 +12,15 @@ export class VerifyEmailStrategy implements IEmailStrategy {
   async execute(job: Job<UserRequestVerifyPayload>): Promise<void> {
     console.log("Executing VerifyEmailStrategy ...");
     const { userId, email, name, expiresInMinutes } = job.data;
-    const verifyUrl = await this.tokenService.createActionLink(
+    const otp = await this.tokenService.generateActionOTP(
+      email,
       { userId, name, email },
       ActionTokenType.VERIFICATION,
     );
     await this.emailService.sendVerification({
       name,
       email,
-      verifyUrl,
+      otp,
       expiresInMinutes,
     });
   }

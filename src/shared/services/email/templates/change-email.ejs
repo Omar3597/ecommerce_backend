@@ -10,11 +10,11 @@
 <body>
     <div class="container">
         <h2>Hello <%= name %>,</h2>
-        <p>You recently requested to change the email address associated with your account. Please confirm this change by clicking the link below:</p>
+        <p>You recently requested to change the email address associated with your account. Please confirm this change by entering the code below:</p>
         <p>
-            <a href="<%= verifyUrl %>" class="btn">Confirm Email Change</a>
+            <span class="btn"><%= otp %></span>
         </p>
-        <p>This link will expire in <%= expiresInMinutes %> minutes.</p>
+        <p>This code will expire in <%= expiresInMinutes %> minutes.</p>
         <p>If you didn't request this change, you can safely ignore this email and your email address will remain the same.</p>
     </div>
 </body>

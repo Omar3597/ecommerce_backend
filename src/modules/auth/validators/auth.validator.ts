@@ -72,13 +72,12 @@ export const forgotPasswordSchema = z.object({
 });
 
 export const passwordResetSchema = z.object({
-  params: z
-    .object({
-      token: z.string("Token is required").length(64),
-    })
-    .required(),
   body: z
     .object({
+      email: z
+        .email("Invalid email address")
+        .transform((v) => v.toLowerCase()),
+      otp: z.string("OTP is required").length(6, "OTP must be exactly 6 digits"),
       password: passwordSchema,
       passwordConfirm: z.string("Password confirmation is required"),
     })
@@ -87,9 +86,12 @@ export const passwordResetSchema = z.object({
 });
 
 export const verifyEmailSchema = z.object({
-  params: z.object({
-    token: z.string("Token is required").length(64),
-  }),
+  body: z.object({
+    email: z
+      .email("Invalid email address")
+      .transform((v) => v.toLowerCase()),
+    otp: z.string("OTP is required").length(6, "OTP must be exactly 6 digits"),
+  }).required(),
 });
 
 export const refreshTokenSchema = z.object({

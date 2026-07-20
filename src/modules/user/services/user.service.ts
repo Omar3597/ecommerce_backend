@@ -78,8 +78,9 @@ export class UserService {
   }
 
   async verifyEmailChange(user: User, data: verifyEmailChangeInput) {
-    const payload = await this.tokenService.verifyAndConsumeToken(
-      data.token,
+    const payload = await this.tokenService.verifyAndConsumeOTP(
+      user.id,
+      data.otp,
       ActionTokenType.EMAIL_CHANGE,
     );
 

@@ -33,7 +33,7 @@ function createRateLimiter(configrations: LimiterConfig) {
  */
 export const authLimiter = createRateLimiter({
   windowMinutes: 15,
-  maxRequests: 10,
+  maxRequests: 15,
   message: "Too many requests, please try again later.",
 });
 

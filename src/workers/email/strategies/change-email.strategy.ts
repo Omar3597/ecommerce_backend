@@ -12,14 +12,15 @@ export class ChangeEmailStrategy implements IEmailStrategy {
   async execute(job: Job<UserChangeEmailPayload>): Promise<void> {
     console.log("Executing ChangeEmailStrategy ...");
     const { userId, email, name } = job.data;
-    const verifyUrl = await this.tokenService.createActionLink(
+    const otp = await this.tokenService.generateActionOTP(
+      userId,
       { userId, name, email },
       ActionTokenType.EMAIL_CHANGE,
     );
     await this.emailService.sendEmailChange({
       name,
       email,
-      verifyUrl,
+      otp,
       expiresInMinutes: 10,
     });
   }

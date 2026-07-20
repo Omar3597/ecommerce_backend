@@ -65,7 +65,7 @@ export class UserController {
     async (req: AuthRequest, res: Response) => {
       const validatedData = verifyEmailChangeSchema.parse(req);
 
-      await this.userService.verifyEmailChange(req.user, validatedData.params);
+      await this.userService.verifyEmailChange(req.user, validatedData.body);
 
       res.status(200).json({
         status: "success",

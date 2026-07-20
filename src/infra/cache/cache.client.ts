@@ -17,6 +17,7 @@ function createRedisConnection(name: RedisConnectionName): Redis {
 
   const redisOptions: RedisOptions = {
     connectionName: name,
+    keepAlive: 10000,
     retryStrategy(times: number) {
       const delay = Math.min(times * 50, 2000);
       return delay;

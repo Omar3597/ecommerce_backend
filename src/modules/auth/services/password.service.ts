@@ -34,9 +34,10 @@ export class PasswordService {
     });
   }
 
-  async resetPassword(token: string, password: string) {
-    const payload = await this.tokenService.verifyAndConsumeToken(
-      token,
+  async resetPassword(email: string, otp: string, password: string) {
+    const payload = await this.tokenService.verifyAndConsumeOTP(
+      email,
+      otp,
       ActionTokenType.PASSWORD_RESET,
     );
 

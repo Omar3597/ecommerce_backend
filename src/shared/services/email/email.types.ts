@@ -1,28 +1,28 @@
 export interface WelcomeVerifyEmailData {
   name: string;
   email: string;
-  verifyUrl: string;
+  otp: string;
   expiresInMinutes: number;
 }
 
 export interface VerifyEmailData {
   name: string;
   email: string;
-  verifyUrl: string;
+  otp: string;
   expiresInMinutes: number;
 }
 
 export interface ChangeEmailData {
   name: string;
   email: string;
-  verifyUrl: string;
+  otp: string;
   expiresInMinutes: number;
 }
 
 export interface ForgotPasswordEmailData {
   name: string;
   email: string;
-  resetUrl: string;
+  otp: string;
   expiresInMinutes: number;
 }
 

@@ -16,7 +16,7 @@ meRouter.get("/", userLimiter, userController.getMe);
 meRouter.patch("/profile", userLimiter, userController.updateProfile);
 meRouter.patch("/password", authLimiter, userController.updatePassword);
 meRouter.post("/email-change", authLimiter, userController.requestEmailChange);
-meRouter.post("/email-change/verify/:token", authLimiter, userController.verifyEmailChange);
+meRouter.post("/email-change/verify", authLimiter, userController.verifyEmailChange);
 
 userRouter.use("/me", meRouter);
 

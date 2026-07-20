@@ -54,9 +54,10 @@ export class IdentityService {
     return newUser;
   }
 
-  async verifyEmail(token: string) {
-    const payload = await this.tokenService.verifyAndConsumeToken(
-      token,
+  async verifyEmail(email: string, otp: string) {
+    const payload = await this.tokenService.verifyAndConsumeOTP(
+      email,
+      otp,
       ActionTokenType.VERIFICATION,
     );
 

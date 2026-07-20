@@ -1,6 +1,10 @@
 import crypto from 'crypto';
 
 export class SecurityUtils {
+  generate6DigitOTP(): string {
+    return crypto.randomInt(100000, 999999).toString();
+  }
+
   generateRandomToken(length: number = 32): string {
     return crypto.randomBytes(length).toString('hex');
   }

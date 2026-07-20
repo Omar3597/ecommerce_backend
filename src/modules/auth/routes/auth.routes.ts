@@ -19,8 +19,8 @@ authRouter.post("/register", authLimiter, authController.createUser);
 authRouter.post("/login", authLimiter, authController.login);
 authRouter.post("/refresh", authLimiter, authController.getrefreshToken);
 authRouter.post("/forgot-password", authLimiter, authController.forgotPassword);
-authRouter.post("/reset-password/:token", authLimiter, authController.resetPassword);
-authRouter.post("/verify-email/:token", authLimiter, authController.verifyEmail);
+authRouter.post("/reset-password", authLimiter, authController.resetPassword);
+authRouter.post("/verify-email", authLimiter, authController.verifyEmail);
 authRouter.post("/logout", protect, authController.logout);
 authRouter.post("/logout-all", protect, authController.logoutFromAllDevices);
 

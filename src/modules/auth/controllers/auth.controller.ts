@@ -100,10 +100,9 @@ export class AuthController {
   public resetPassword = catchAsync(async (req: Request, res: Response) => {
     const validatedData = passwordResetSchema.parse(req);
 
-    const { password } = validatedData.body;
-    const { token } = validatedData.params;
+    const { email, otp, password } = validatedData.body;
 
-    await this.passwordService.resetPassword(token, password);
+    await this.passwordService.resetPassword(email, otp, password);
 
     res.status(200).json({
       status: "success",
@@ -115,9 +114,9 @@ export class AuthController {
   public verifyEmail = catchAsync(async (req: Request, res: Response) => {
     const validatedData = verifyEmailSchema.parse(req);
 
-    const { token } = validatedData.params;
+    const { email, otp } = validatedData.body;
 
-    await this.identityService.verifyEmail(token);
+    await this.identityService.verifyEmail(email, otp);
 
     res.status(200).json({
       status: "success",

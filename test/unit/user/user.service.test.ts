@@ -130,30 +130,35 @@ describe("UserService PURE Unit Tests", () => {
 
   // ─── UserService.verifyEmailChange ─────────────────────────────────────────
   describe("UserService.verifyEmailChange", () => {
-    const rawToken = "c".repeat(64);
-    const hashedToken = crypto.createHash("sha256").update(rawToken).digest("hex");
+    const rawOtp = "123456";
+    const hashedOtp = crypto.createHash("sha256").update(rawOtp).digest("hex");
+    const hashedIdentifier = crypto.createHash("sha256").update("user-123").digest("hex");
 
     it("should successfully verify email change when token is valid and email not taken", async () => {
-      const mockPayload = {
-        userId: "user-123",
-        name: "Test User",
-        email: "new@example.com",
+      const mockOtpData = {
+        hashedOtp,
+        attempts: 0,
+        payload: {
+          userId: "user-123",
+          name: "Test User",
+          email: "new@example.com",
+        }
       };
 
       // Mock Redis Cache Hit
-      vi.mocked(cacheRedis.get).mockResolvedValue(JSON.stringify(mockPayload));
+      vi.mocked(cacheRedis.get).mockResolvedValue(JSON.stringify(mockOtpData));
       // Mock isEmailTaken to be false
       vi.mocked(prisma.user.findUnique).mockResolvedValue(null);
       // Mock updateEmailAndClearPending update
       vi.mocked(prisma.user.update).mockResolvedValue({} as any);
 
       await expect(
-        userService.verifyEmailChange(mockUser, { token: rawToken }),
+        userService.verifyEmailChange(mockUser, { otp: rawOtp }),
       ).resolves.not.toThrow();
 
       // Assert Redis token verification & cleanup
-      expect(cacheRedis.get).toHaveBeenCalledWith(`action_token:EMAIL_CHANGE:${hashedToken}`);
-      expect(cacheRedis.del).toHaveBeenCalledWith(`action_token:EMAIL_CHANGE:${hashedToken}`);
+      expect(cacheRedis.get).toHaveBeenCalledWith(`otp_data:EMAIL_CHANGE:${hashedIdentifier}`);
+      expect(cacheRedis.del).toHaveBeenCalledWith(`otp_data:EMAIL_CHANGE:${hashedIdentifier}`);
       // Assert DB duplicate email check
       expect(prisma.user.findUnique).toHaveBeenCalledWith({
         where: { email: "new@example.com" },
@@ -174,60 +179,72 @@ describe("UserService PURE Unit Tests", () => {
       vi.mocked(cacheRedis.get).mockResolvedValue(null);
 
       await expect(
-        userService.verifyEmailChange(mockUser, { token: rawToken }),
+        userService.verifyEmailChange(mockUser, { otp: rawOtp }),
       ).rejects.toThrow(new AppError(400, "Token is invalid or has expired"));
 
       expect(prisma.user.update).not.toHaveBeenCalled();
     });
 
     it("should throw AppError when the token belongs to a different user", async () => {
-      const mockPayload = {
-        userId: "different-user-456",
-        name: "Different User",
-        email: "new@example.com",
+      const mockOtpData = {
+        hashedOtp,
+        attempts: 0,
+        payload: {
+          userId: "different-user-456",
+          name: "Different User",
+          email: "new@example.com",
+        }
       };
 
       // Mock Redis Cache Hit with wrong user ID
-      vi.mocked(cacheRedis.get).mockResolvedValue(JSON.stringify(mockPayload));
+      vi.mocked(cacheRedis.get).mockResolvedValue(JSON.stringify(mockOtpData));
 
       await expect(
-        userService.verifyEmailChange(mockUser, { token: rawToken }),
+        userService.verifyEmailChange(mockUser, { otp: rawOtp }),
       ).rejects.toThrow(new AppError(400, "Token is invalid or has expired"));
 
       expect(prisma.user.update).not.toHaveBeenCalled();
     });
 
     it("should throw AppError when the user has no pending email change request", async () => {
-      const mockPayload = {
-        userId: "user-123",
-        name: "Test User",
-        email: "new@example.com",
+      const mockOtpData = {
+        hashedOtp,
+        attempts: 0,
+        payload: {
+          userId: "user-123",
+          name: "Test User",
+          email: "new@example.com",
+        }
       };
 
       mockUser.pendingEmail = null;
 
-      vi.mocked(cacheRedis.get).mockResolvedValue(JSON.stringify(mockPayload));
+      vi.mocked(cacheRedis.get).mockResolvedValue(JSON.stringify(mockOtpData));
 
       await expect(
-        userService.verifyEmailChange(mockUser, { token: rawToken }),
+        userService.verifyEmailChange(mockUser, { otp: rawOtp }),
       ).rejects.toThrow(new AppError(400, "No pending email change request found"));
 
       expect(prisma.user.update).not.toHaveBeenCalled();
     });
 
     it("should throw AppError when the pending email is already taken", async () => {
-      const mockPayload = {
-        userId: "user-123",
-        name: "Test User",
-        email: "new@example.com",
+      const mockOtpData = {
+        hashedOtp,
+        attempts: 0,
+        payload: {
+          userId: "user-123",
+          name: "Test User",
+          email: "new@example.com",
+        }
       };
 
-      vi.mocked(cacheRedis.get).mockResolvedValue(JSON.stringify(mockPayload));
+      vi.mocked(cacheRedis.get).mockResolvedValue(JSON.stringify(mockOtpData));
       // Mock isEmailTaken to be true (returns existing user id)
       vi.mocked(prisma.user.findUnique).mockResolvedValue({ id: "another-user" } as any);
 
       await expect(
-        userService.verifyEmailChange(mockUser, { token: rawToken }),
+        userService.verifyEmailChange(mockUser, { otp: rawOtp }),
       ).rejects.toThrow(new AppError(400, "Email already in use"));
 
       expect(prisma.user.update).not.toHaveBeenCalled();

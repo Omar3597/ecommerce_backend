@@ -71,27 +71,33 @@ describe("IdentityService & PasswordService PURE Unit Tests", () => {
 
   // ─── IdentityService.verifyEmail ───────────────────────────────────────────
   describe("IdentityService.verifyEmail", () => {
-    const rawToken = "a".repeat(64);
-    const hashedToken = crypto.createHash("sha256").update(rawToken).digest("hex");
+    const rawOtp = "123456";
+    const hashedOtp = crypto.createHash("sha256").update(rawOtp).digest("hex");
+    const email = "test@example.com";
+    const hashedIdentifier = crypto.createHash("sha256").update(email).digest("hex");
 
     it("should successfully verify email when token is valid (Cache Hit)", async () => {
-      const mockPayload = {
-        userId: "user-123",
-        name: "Test User",
-        email: "test@example.com",
+      const mockOtpData = {
+        hashedOtp,
+        attempts: 0,
+        payload: {
+          userId: "user-123",
+          name: "Test User",
+          email: "test@example.com",
+        }
       };
 
       // Mock Redis Cache Hit
-      vi.mocked(cacheRedis.get).mockResolvedValue(JSON.stringify(mockPayload));
+      vi.mocked(cacheRedis.get).mockResolvedValue(JSON.stringify(mockOtpData));
       // Mock database write
       vi.mocked(prisma.user.update).mockResolvedValue({} as any);
 
-      await expect(identityService.verifyEmail(rawToken)).resolves.not.toThrow();
+      await expect(identityService.verifyEmail(email, rawOtp)).resolves.not.toThrow();
 
       // Assert Redis client was read with correct key
-      expect(cacheRedis.get).toHaveBeenCalledWith(`action_token:VERIFICATION:${hashedToken}`);
+      expect(cacheRedis.get).toHaveBeenCalledWith(`otp_data:VERIFICATION:${hashedIdentifier}`);
       // Assert Redis token was consumed
-      expect(cacheRedis.del).toHaveBeenCalledWith(`action_token:VERIFICATION:${hashedToken}`);
+      expect(cacheRedis.del).toHaveBeenCalledWith(`otp_data:VERIFICATION:${hashedIdentifier}`);
       // Assert database write
       expect(prisma.user.update).toHaveBeenCalledWith({
         where: { id: "user-123" },
@@ -103,8 +109,8 @@ describe("IdentityService & PasswordService PURE Unit Tests", () => {
       // Mock Redis Cache Miss
       vi.mocked(cacheRedis.get).mockResolvedValue(null);
 
-      await expect(identityService.verifyEmail(rawToken)).rejects.toThrow(
-        new AppError(400, "Verification token is invalid or has expired"),
+      await expect(identityService.verifyEmail(email, rawOtp)).rejects.toThrow(
+        new AppError(400, "Verification token is invalid or has expired")
       );
 
       // Verify no DB write occurred
@@ -158,27 +164,33 @@ describe("IdentityService & PasswordService PURE Unit Tests", () => {
 
   // ─── PasswordService.resetPassword ─────────────────────────────────────────
   describe("PasswordService.resetPassword", () => {
-    const rawToken = "b".repeat(64);
-    const hashedToken = crypto.createHash("sha256").update(rawToken).digest("hex");
+    const rawOtp = "654321";
+    const hashedOtp = crypto.createHash("sha256").update(rawOtp).digest("hex");
+    const email = "test@example.com";
+    const hashedIdentifier = crypto.createHash("sha256").update(email).digest("hex");
 
     it("should successfully reset password when token is valid (Cache Hit)", async () => {
-      const mockPayload = {
-        userId: "user-123",
-        name: "Test User",
-        email: "test@example.com",
+      const mockOtpData = {
+        hashedOtp,
+        attempts: 0,
+        payload: {
+          userId: "user-123",
+          name: "Test User",
+          email: "test@example.com",
+        }
       };
 
       // Mock Redis Cache Hit
-      vi.mocked(cacheRedis.get).mockResolvedValue(JSON.stringify(mockPayload));
+      vi.mocked(cacheRedis.get).mockResolvedValue(JSON.stringify(mockOtpData));
       // Mock DB updates
       vi.mocked(prisma.user.update).mockResolvedValue({} as any);
       vi.mocked(prisma.refreshToken.deleteMany).mockResolvedValue({ count: 1 });
 
-      await expect(passwordService.resetPassword(rawToken, "NewSecurePassword123#")).resolves.not.toThrow();
+      await expect(passwordService.resetPassword(email, rawOtp, "NewSecurePassword123#")).resolves.not.toThrow();
 
       // Assert Redis token check & delete
-      expect(cacheRedis.get).toHaveBeenCalledWith(`action_token:PASSWORD_RESET:${hashedToken}`);
-      expect(cacheRedis.del).toHaveBeenCalledWith(`action_token:PASSWORD_RESET:${hashedToken}`);
+      expect(cacheRedis.get).toHaveBeenCalledWith(`otp_data:PASSWORD_RESET:${hashedIdentifier}`);
+      expect(cacheRedis.del).toHaveBeenCalledWith(`otp_data:PASSWORD_RESET:${hashedIdentifier}`);
       // Assert DB transactions
       expect(prisma.user.update).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -197,8 +209,8 @@ describe("IdentityService & PasswordService PURE Unit Tests", () => {
       // Mock Redis Cache Miss
       vi.mocked(cacheRedis.get).mockResolvedValue(null);
 
-      await expect(passwordService.resetPassword(rawToken, "NewSecurePassword123#")).rejects.toThrow(
-        new AppError(400, "Token is invalid or has expired"),
+      await expect(passwordService.resetPassword(email, rawOtp, "NewSecurePassword123#")).rejects.toThrow(
+        new AppError(400, "Token is invalid or has expired")
       );
 
       // Verify no DB update occurred

@@ -12,7 +12,8 @@ export class WelcomeVerifyEmailStrategy implements IEmailStrategy {
   async execute(job: Job<UserSignupPayload>): Promise<void> {
     console.log("Executing WelcomeVerifyEmailStrategy ...");
     const { userId, email, name, expiresInMinutes } = job.data;
-    const verifyUrl = await this.tokenService.createActionLink(
+    const otp = await this.tokenService.generateActionOTP(
+      email,
       { userId, name, email },
       ActionTokenType.VERIFICATION,
     );
@@ -21,7 +22,7 @@ export class WelcomeVerifyEmailStrategy implements IEmailStrategy {
       await this.emailService.sendWelcomeVerify({
         name,
         email,
-        verifyUrl,
+        otp,
         expiresInMinutes,
       });
     } catch (error) {

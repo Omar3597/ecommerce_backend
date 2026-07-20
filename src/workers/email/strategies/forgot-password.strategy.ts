@@ -12,14 +12,15 @@ export class ForgotPasswordEmailStrategy implements IEmailStrategy {
   async execute(job: Job<UserForgotPasswordPayload>): Promise<void> {
     console.log("Executing ForgotPasswordStrategy ...");
     const { userId, email, name, expiresInMinutes } = job.data;
-    const resetUrl = await this.tokenService.createActionLink(
+    const otp = await this.tokenService.generateActionOTP(
+      email,
       { userId, name, email },
       ActionTokenType.PASSWORD_RESET,
     );
     await this.emailService.sendForgotPassword({
       name,
       email,
-      resetUrl,
+      otp,
       expiresInMinutes,
     });
   }

@@ -10,11 +10,11 @@
 <body>
     <div class="container">
         <h2>Hello <%= name %>,</h2>
-        <p>Please verify your email address by clicking the link below:</p>
+        <p>Please verify your email address by entering the code below:</p>
         <p>
-            <a href="<%= verifyUrl %>" class="btn">Verify Email Address</a>
+            <span class="btn"><%= otp %></span>
         </p>
-        <p>This link will expire in <%= expiresInMinutes %> minutes.</p>
+        <p>This code will expire in <%= expiresInMinutes %> minutes.</p>
         <p>If you didn't request this verification, you can safely ignore this email.</p>
     </div>
 </body>

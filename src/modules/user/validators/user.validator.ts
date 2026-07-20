@@ -52,9 +52,9 @@ export const requestEmailChangeSchema = z.object({
 });
 
 export const verifyEmailChangeSchema = z.object({
-  params: z
+  body: z
     .object({
-      token: z.string("Token is required").length(64),
+      otp: z.string("OTP is required").length(6, "OTP must be exactly 6 digits"),
     })
     .required(),
 });
@@ -66,4 +66,4 @@ export type requestEmailChangeInput = z.infer<
 >["body"];
 export type verifyEmailChangeInput = z.infer<
   typeof verifyEmailChangeSchema
->["params"];
+>["body"];

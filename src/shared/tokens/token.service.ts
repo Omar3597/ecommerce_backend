@@ -1,47 +1,60 @@
-import { getConfig } from "../../config/env";
+
 import { SecurityUtils } from "../utils/security.utils";
 import { TokenRepo } from "./token.repo";
 import { ActionTokenType } from "./types/action-token-type.enum";
 import type { IActionTokenPayload } from "./types/action-token-payload.interface";
 import AppError from "../errors/appError";
+import { TokenRateLimitService } from "./token-rate-limit.service";
 
-const ACTION_TOKEN_ROUTES: Record<ActionTokenType, string> = {
-  [ActionTokenType.VERIFICATION]: "/auth/verify-email",
-  [ActionTokenType.PASSWORD_RESET]: "/auth/reset-password",
-  [ActionTokenType.EMAIL_CHANGE]: "/users/email-change/verify",
-};
+
 
 export class TokenService {
   private readonly securityUtils = new SecurityUtils();
   private readonly tokenRepo = new TokenRepo();
+  private readonly rateLimitService = new TokenRateLimitService();
 
-  async createActionLink(
+  async generateActionOTP(
+    identifier: string,
     payload: IActionTokenPayload,
     type: ActionTokenType,
   ): Promise<string> {
-    const rawToken = this.securityUtils.generateRandomToken(32);
-    const hashedToken = this.securityUtils.hashTokenSHA256(rawToken);
+    const hashedIdentifier = this.securityUtils.hashTokenSHA256(identifier);
+    // 1. Enforce Cooldown and Hourly Sliding Window Limits First
+    await this.rateLimitService.checkAndRecordRequest(hashedIdentifier, type);
 
-    const route = ACTION_TOKEN_ROUTES[type];
-    if (!route) throw new AppError(500, `Unknown action token type: ${type}`);
+    const rawOtp = this.securityUtils.generate6DigitOTP();
+    const hashedOtp = this.securityUtils.hashTokenSHA256(rawOtp);
 
-    await this.tokenRepo.setActionToken(hashedToken, type, payload);
+    await this.tokenRepo.setOtp(hashedIdentifier, type, hashedOtp, payload);
 
-    const config = getConfig();
-    return `${config.BASE_URL}${route}/${rawToken}`;
+    return rawOtp;
   }
 
-  async verifyAndConsumeToken(
-    rawToken: string,
+  async verifyAndConsumeOTP(
+    identifier: string,
+    rawOtp: string,
     type: ActionTokenType,
   ): Promise<IActionTokenPayload | null> {
-    const hashedToken = this.securityUtils.hashTokenSHA256(rawToken);
+    const hashedIdentifier = this.securityUtils.hashTokenSHA256(identifier);
+    const otpData = await this.tokenRepo.getOtp(hashedIdentifier, type);
+    if (!otpData) return null;
 
-    const payload = await this.tokenRepo.getActionToken(hashedToken, type);
-    if (!payload) return null;
+    const hashedInput = this.securityUtils.hashTokenSHA256(rawOtp);
 
-    await this.tokenRepo.deleteActionToken(hashedToken, type);
+    if (otpData.hashedOtp !== hashedInput) {
+      otpData.attempts += 1;
+      
+      if (otpData.attempts >= 3) {
+        await this.tokenRepo.deleteOtp(hashedIdentifier, type);
+        throw new AppError(429, "Too many failed attempts. Please request a new code.");
+      } else {
+        await this.tokenRepo.incrementAttempts(hashedIdentifier, type, otpData);
+        throw new AppError(400, "Invalid code.");
+      }
+    }
 
-    return payload;
+    await this.tokenRepo.deleteOtp(hashedIdentifier, type);
+
+    return otpData.payload;
   }
 }
