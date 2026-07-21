@@ -11,6 +11,6 @@ const categoryService = new CategoryService(categoryRepo , cacheAdapter);
 const categoryController = new CategoryController(categoryService);
 
 publicCategoryRouter.get("/", categoryController.getAllCategories);
-publicCategoryRouter.get("/:categoryId", categoryController.getOneCategory);
+publicCategoryRouter.get("/:slug", categoryController.getOneCategory);
 
 export default publicCategoryRouter;

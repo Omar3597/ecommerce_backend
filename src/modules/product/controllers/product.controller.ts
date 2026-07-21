@@ -6,6 +6,7 @@ import {
   deleteImageSchema,
   deleteProductSchema,
   getProductSchema,
+  getPublicProductSchema,
   updateProductSchema,
   uploadImagesSchema,
 } from "../validators/product.validator";
@@ -97,10 +98,10 @@ export class ProductController {
   });
 
   public getOneProduct = catchAsync(async (req: Request, res: Response) => {
-    const validatedData = getProductSchema.parse(req);
-    const { productId } = validatedData.params;
+    const validatedData = getPublicProductSchema.parse(req);
+    const { slug } = validatedData.params;
 
-    const product = await this.productService.getPublicProductById(productId);
+    const product = await this.productService.getPublicProductBySlug(slug);
     const publicProduct = toPublicProductDetails(
       product,
       config.MAX_CART_QUANTITY,

@@ -4,8 +4,8 @@ const reviewIdParamsSchema = z.object({
   reviewId: z.uuid("Invalid review ID"),
 });
 
-const productIdParamsSchema = z.object({
-  productId: z.uuid("Invalid product ID"),
+const productSlugParamsSchema = z.object({
+  productSlug: z.string().min(1, "Product slug is required"),
 });
 
 const ratingSchema = z
@@ -21,7 +21,7 @@ const commentSchema = z
   .max(1000, "Comment must be at most 1000 characters");
 
 export const createReviewSchema = z.object({
-  params: productIdParamsSchema,
+  params: productSlugParamsSchema,
   body: z
     .object({
       rating: ratingSchema,
@@ -55,7 +55,7 @@ export const deleteReviewSchema = z.object({
 
 export const getProductReviewsSchema = z.object({
   params: z.object({
-    productId: z.uuid("Invalid product ID"),
+    productSlug: z.string().min(1, "Product slug is required"),
   }),
 });
 

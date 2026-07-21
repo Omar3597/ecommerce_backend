@@ -11,6 +11,6 @@ const productService = new ProductService(productRepo, cacheAdapter);
 const productController = new ProductController(productService);
 
 publicProductRouter.get("/", productController.getAllProducts);
-publicProductRouter.get("/:productId", productController.getOneProduct);
+publicProductRouter.get("/:slug", productController.getOneProduct);
 
 export default publicProductRouter;

@@ -71,9 +71,9 @@ export class ReviewRepo {
     });
   }
 
-  public findVisibleProductById(productId: string) {
+  public findVisibleProductBySlug(productSlug: string) {
     return prisma.product.findFirst({
-      where: { id: productId, isHidden: false },
+      where: { slug: productSlug, isHidden: false },
       select: { id: true },
     });
   }

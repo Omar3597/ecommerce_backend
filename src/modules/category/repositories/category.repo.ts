@@ -41,11 +41,20 @@ export class CategoryRepo {
     });
   }
 
-  findCategoryById(categoryId: string, includeHidden: boolean) {
+  findCategoryBySlug(slug: string) {
+    return prisma.category.findFirst({
+      where: {
+        slug,
+        isHidden: false,
+      },
+      select: categorySelect,
+    });
+  }
+
+  findCategoryById(categoryId: string) {
     return prisma.category.findFirst({
       where: {
         id: categoryId,
-        ...(includeHidden ? {} : { isHidden: false }),
       },
       select: categorySelect,
     });

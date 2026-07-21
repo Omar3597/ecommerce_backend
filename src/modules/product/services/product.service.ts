@@ -9,6 +9,7 @@ import baseLogger from "../../../config/logger";
 import type { ICacheService } from "../../../infra/cache";
 import { EventBus } from "../../../infra/event-bus";
 import { EVENT_NAMES } from "../../../events";
+import { slugify, createUniqueSlug } from "../../../shared/utils/slug.util";
 
 export class ProductService {
   private logger = baseLogger.child({ module: "product" });
@@ -60,7 +61,16 @@ export class ProductService {
       throw new AppError(404, "Category is not found");
     }
 
-    const product = await this.productRepo.createProductWithImages(data);
+    const baseSlug = slugify(data.name);
+    const slug = await createUniqueSlug(baseSlug, async (s) => {
+      const existing = await this.productRepo.findProductIdBySlug(s);
+      return existing?.id;
+    });
+
+    const product = await this.productRepo.createProductWithImages({
+      ...data,
+      slug,
+    });
 
     this.logger.info(
       {
@@ -94,9 +104,25 @@ export class ProductService {
       }
     }
 
+    let nextSlug: string | undefined;
+    if (data.name !== undefined) {
+      const baseSlug = slugify(data.name);
+      nextSlug = await createUniqueSlug(
+        baseSlug,
+        async (s) => {
+          const existing = await this.productRepo.findProductIdBySlug(s);
+          return existing?.id;
+        },
+        productId,
+      );
+    }
+
     const updatedProduct = await this.productRepo.updateProduct(
       productId,
-      data,
+      {
+        ...data,
+        ...(nextSlug !== undefined && { slug: nextSlug }),
+      },
     );
 
     this.logger.info(
@@ -142,24 +168,24 @@ export class ProductService {
     }
   }
 
-  async getPublicProductById(productId: string) {
-    const product = await this.productRepo.findProductDetailsById(
-      productId,
-      false,
+  async getPublicProductBySlug(slug: string) {
+    return this.cache.wrap(
+      `product:detail:${slug}`,
+      600,
+      async () => {
+        const product = await this.productRepo.findProductDetailsBySlug(slug);
+
+        if (!product) {
+          throw new AppError(404, "Product is not found");
+        }
+
+        return product;
+      }
     );
-
-    if (!product) {
-      throw new AppError(404, "Product is not found");
-    }
-
-    return product;
   }
 
   async getAdminProductById(productId: string) {
-    const product = await this.productRepo.findProductDetailsById(
-      productId,
-      true,
-    );
+    const product = await this.productRepo.findProductDetailsById(productId);
 
     if (!product) {
       throw new AppError(404, "Product is not found");

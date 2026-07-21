@@ -51,20 +51,20 @@ describe("Product Integration Tests", () => {
     });
   });
 
-  // ─── GET /products/:productId ──────────────────────────────────────────────
+  // ─── GET /products/:slug ──────────────────────────────────────────────
 
-  describe("GET /api/v1/products/:productId", () => {
-    it("should fetch a specific product by ID", async () => {
+  describe("GET /api/v1/products/:slug", () => {
+    it("should fetch a specific product by slug", async () => {
       const { product } = await seedCategoryAndProduct({
         name: "Seeded Product 1",
       });
 
-      const response = await request(app).get(`/api/v1/products/${product.id}`);
+      const response = await request(app).get(`/api/v1/products/${product.slug}`);
 
       expect(response.status).toBe(200);
       expect(response.body.status).toBe("success");
       expect(response.body.data.product).toBeDefined();
-      expect(response.body.data.product.id).toBe(product.id);
+      expect(response.body.data.product.slug).toBe(product.slug);
       expect(response.body.data.product.name).toBe("Seeded Product 1");
       expect(response.body.data.product).toHaveProperty("images");
       expect(Array.isArray(response.body.data.product.images)).toBe(true);
@@ -77,14 +77,9 @@ describe("Product Integration Tests", () => {
       );
     });
 
-    it("should fail validation if productId is not a UUID", async () => {
-      const response = await request(app).get("/api/v1/products/invalid-id");
-      expect(response.status).toBe(400);
-    });
-
-    it("should return 404 for non-existent UUID", async () => {
-      const fakeUuid = "00000000-0000-0000-0000-000000000000";
-      const response = await request(app).get(`/api/v1/products/${fakeUuid}`);
+    it("should return 404 for non-existent slug", async () => {
+      const fakeSlug = "fake-slug-that-does-not-exist";
+      const response = await request(app).get(`/api/v1/products/${fakeSlug}`);
       expect(response.status).toBe(404);
     });
   });
@@ -369,7 +364,7 @@ describe("Product Integration Tests", () => {
 
       // Verify deletion
       const verifyResponse = await request(app).get(
-        `/api/v1/products/${product.id}`,
+        `/api/v1/products/${product.slug}`,
       );
       expect(verifyResponse.status).toBe(404);
     });

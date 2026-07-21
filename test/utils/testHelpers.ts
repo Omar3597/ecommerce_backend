@@ -132,6 +132,7 @@ export const seedCategory = async (
 export const seedCategoryAndProduct = async (
   overrides: Partial<{
     name: string;
+    slug: string;
     summary: string;
     description: string;
     price: number;
@@ -152,6 +153,7 @@ export const seedCategoryAndProduct = async (
   const product = await prisma.product.create({
     data: {
       name: overrides.name || "Test Product",
+      slug: overrides.slug || `test-product-${uniqueSuffix}`,
       summary: overrides.summary || "A test product",
       description: overrides.description,
       price: overrides.price ?? 150000,

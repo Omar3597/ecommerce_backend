@@ -26,8 +26,14 @@ async function seedManager() {
   }
 
   const managerPass = await bcrypt.hash(config.MANAGER_PASSWORD, 12);
-  await prisma.user.create({
-    data: {
+  await prisma.user.upsert({
+    where: { email: "manager@example.com" },
+    update: {
+      password: managerPass,
+      role: "MANAGER",
+      isVerified: true,
+    },
+    create: {
       name: "manager",
       email: "manager@example.com",
       password: managerPass,
@@ -99,17 +105,20 @@ async function seedProducts(count: number, categories: Array<{ id: string }>) {
       const description = faker.commerce.productDescription();
       const randomCategory =
         categories[Math.floor(Math.random() * categories.length)];
+      const name = faker.commerce.productName();
 
       return {
-        name: faker.commerce.productName(),
+        name,
         summary: description.slice(0, 200),
         description,
         stock: faker.number.int({ min: 10, max: 200 }),
         price: faker.number.int({ min: 500, max: 999_999 }),
         categoryId: randomCategory.id,
         isHidden: Math.random() < 0.1,
+        slug: `${faker.helpers.slugify(name).toLowerCase()}-${Math.random().toString(36).substring(2, 8)}`,
       };
     }),
+    skipDuplicates: true,
   });
 
   return prisma.product.findMany({

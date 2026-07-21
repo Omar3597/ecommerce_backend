@@ -14,26 +14,26 @@ export class ReviewService {
   constructor(private readonly reviewRepo: ReviewRepo = new ReviewRepo()) {}
 
   async createReview({
-    productId,
+    productSlug,
     userId,
     data,
   }: {
-    productId: string;
+    productSlug: string;
     userId: string;
     data: CreateReviewInput;
   }) {
+    const product = await this.reviewRepo.findVisibleProductBySlug(productSlug);
+
+    if (!product) {
+      throw new AppError(404, "Product is not found");
+    }
+
     const reviewableProduct = await this.reviewRepo.findReviewableProduct(
-      productId,
+      product.id,
       userId,
     );
 
     if (!reviewableProduct) {
-      const product = await this.reviewRepo.findVisibleProductById(productId);
-
-      if (!product) {
-        throw new AppError(404, "Product is not found");
-      }
-
       throw new AppError(
         403,
         "You can only review products you have purchased before",
@@ -42,12 +42,12 @@ export class ReviewService {
 
     return this.reviewRepo.runInTransaction(async (tx) => {
       const review = await this.reviewRepo.createReview(tx, {
-        productId,
+        productId: product.id,
         userId,
         data,
       });
 
-      await this.updateProductRating(productId, tx);
+      await this.updateProductRating(product.id, tx);
 
       this.logger.info(
         {
@@ -62,14 +62,14 @@ export class ReviewService {
     });
   }
 
-  async getProductReviews(productId: string, query: Record<string, any>) {
-    const product = await this.reviewRepo.findVisibleProductById(productId);
+  async getProductReviews(productSlug: string, query: Record<string, any>) {
+    const product = await this.reviewRepo.findVisibleProductBySlug(productSlug);
 
     if (!product) {
       throw new AppError(404, "Product is not found");
     }
 
-    return this.reviewRepo.findProductReviews(productId, query);
+    return this.reviewRepo.findProductReviews(product.id, query);
   }
 
   async getUserReviewsOnProducts(userId: string, query: Record<string, any>) {

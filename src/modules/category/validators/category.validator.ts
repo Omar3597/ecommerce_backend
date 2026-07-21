@@ -6,6 +6,12 @@ export const getCategorySchema = z.object({
   }),
 });
 
+export const getPublicCategorySchema = z.object({
+  params: z.object({
+    slug: z.string().min(1, "Invalid slug"),
+  }),
+});
+
 const nameSchema = z
   .string("Name is required")
   .trim()

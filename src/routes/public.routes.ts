@@ -22,6 +22,6 @@ publicRouter.use("/orders", protect, orderRouter);
 publicRouter.use("/reviews", protect, reviewRouter);
 
 publicRouter.use("/users/me/address", protect, addressRouter);
-publicRouter.use("/products/:productId/reviews", browseLimiter, productReviewRouter);
+publicRouter.use("/products/:productSlug/reviews", browseLimiter, productReviewRouter);
 
 export default publicRouter;

@@ -18,10 +18,10 @@ export class ReviewController {
 
   public getProductReviews = catchAsync(async (req: Request, res: Response) => {
     const validatedData = getProductReviewsSchema.parse({ params: req.params });
-    const { productId } = validatedData.params;
+    const { productSlug } = validatedData.params;
 
     const result = await this.reviewService.getProductReviews(
-      productId,
+      productSlug,
       req.query,
     );
     const { pagination, reviews } = toPaginatedProductReviewsResponse(result);
@@ -41,7 +41,7 @@ export class ReviewController {
     });
 
     const review = await this.reviewService.createReview({
-      productId: validatedData.params.productId,
+      productSlug: validatedData.params.productSlug,
       userId: req.user.id,
       data: validatedData.body,
     });

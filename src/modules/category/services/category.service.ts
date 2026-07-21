@@ -6,14 +6,7 @@ import {
 import { CategoryRepo } from "../repositories/category.repo";
 import baseLogger from "../../../config/logger";
 import { ICacheService } from "../../../infra/cache";
-
-const slugify = (value: string) =>
-  value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .replace(/-{2,}/g, "-");
+import { slugify, createUniqueSlug } from "../../../shared/utils/slug.util";
 
 export class CategoryService {
   private logger = baseLogger.child({ module: "category" });
@@ -23,21 +16,7 @@ export class CategoryService {
     private readonly cacheAdapter: ICacheService,
   ) {}
 
-  private async createUniqueSlug(baseSlug: string, excludedId?: string) {
-    let nextSlug = baseSlug;
-    let suffix = 2;
 
-    while (true) {
-      const existingCategory = await this.categoryRepo.findIdBySlug(nextSlug);
-
-      if (!existingCategory || existingCategory.id === excludedId) {
-        return nextSlug;
-      }
-
-      nextSlug = `${baseSlug}-${suffix}`;
-      suffix += 1;
-    }
-  }
 
   async createCategory(
     data: CreateCategoryInput,
@@ -49,7 +28,10 @@ export class CategoryService {
       throw new AppError(400, "Category slug cannot be empty");
     }
 
-    const slug = await this.createUniqueSlug(baseSlug);
+    const slug = await createUniqueSlug(baseSlug, async (s) => {
+      const existing = await this.categoryRepo.findIdBySlug(s);
+      return existing?.id;
+    });
 
     const category = await this.categoryRepo.createCategory(
       data.name,
@@ -86,21 +68,24 @@ export class CategoryService {
     );
   }
 
-  async getPublicCategoryById(categoryId: string) {
-    const category = await this.categoryRepo.findCategoryById(
-      categoryId,
-      false,
+  async getPublicCategoryBySlug(slug: string) {
+    return this.cacheAdapter.wrap(
+      `category:detail:${slug}`,
+      600,
+      async () => {
+        const category = await this.categoryRepo.findCategoryBySlug(slug);
+
+        if (!category) {
+          throw new AppError(404, "Category is not found");
+        }
+
+        return category;
+      }
     );
-
-    if (!category) {
-      throw new AppError(404, "Category is not found");
-    }
-
-    return category;
   }
 
   async getAdminCategoryById(categoryId: string) {
-    const category = await this.categoryRepo.findCategoryById(categoryId, true);
+    const category = await this.categoryRepo.findCategoryById(categoryId);
 
     if (!category) {
       throw new AppError(404, "Category is not found");
@@ -129,7 +114,14 @@ export class CategoryService {
         throw new AppError(400, "Category slug cannot be empty");
       }
 
-      nextSlug = await this.createUniqueSlug(baseSlug, categoryId);
+      nextSlug = await createUniqueSlug(
+        baseSlug,
+        async (s) => {
+          const existing = await this.categoryRepo.findIdBySlug(s);
+          return existing?.id;
+        },
+        categoryId,
+      );
     }
 
     const category = await this.categoryRepo.updateCategory(categoryId, {

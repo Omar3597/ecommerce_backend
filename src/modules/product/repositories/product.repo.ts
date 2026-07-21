@@ -10,6 +10,7 @@ import { Prisma } from "@prisma/client";
 const productAdminSelect: Prisma.ProductSelect = {
   id: true,
   name: true,
+  slug: true,
   summary: true,
   description: true,
   price: true,
@@ -29,6 +30,7 @@ const productAdminSelect: Prisma.ProductSelect = {
 const productDetailsSelect: Prisma.ProductSelect = {
   id: true,
   name: true,
+  slug: true,
   description: true,
   ratingAvg: true,
   ratingCount: true,
@@ -61,10 +63,11 @@ export class ProductRepo {
     });
   }
 
-  public async createProductWithImages(data: CreateProductInput) {
+  public async createProductWithImages(data: CreateProductInput & { slug: string }) {
     return prisma.product.create({
       data: {
         name: data.name,
+        slug: data.slug,
         summary: data.summary,
         description: data.description,
         price: data.price,
@@ -150,11 +153,19 @@ export class ProductRepo {
     });
   }
 
-  public updateProduct(productId: string, data: UpdateProductInput) {
+  public findProductIdBySlug(slug: string) {
+    return prisma.product.findUnique({
+      where: { slug },
+      select: { id: true },
+    });
+  }
+
+  public updateProduct(productId: string, data: UpdateProductInput & { slug?: string }) {
     return prisma.product.update({
       where: { id: productId },
       data: {
         ...(data.name !== undefined && { name: data.name }),
+        ...(data.slug !== undefined && { slug: data.slug }),
         ...(data.description !== undefined && {
           description: data.description,
         }),
@@ -198,17 +209,23 @@ export class ProductRepo {
     return prisma.product.delete({ where: { id: productId } });
   }
 
-  public findProductDetailsById(productId: string, includeHidden = false) {
+  public findProductDetailsById(productId: string) {
     return prisma.product.findFirst({
       where: {
         id: productId,
-        ...(includeHidden
-          ? {}
-          : { isHidden: false, category: { isHidden: false } }),
       },
-      select: includeHidden
-        ? { ...productDetailsSelect, isHidden: true }
-        : productDetailsSelect,
+      select: { ...productDetailsSelect, isHidden: true },
+    });
+  }
+
+  public findProductDetailsBySlug(slug: string) {
+    return prisma.product.findFirst({
+      where: {
+        slug,
+        isHidden: false,
+        category: { isHidden: false },
+      },
+      select: productDetailsSelect,
     });
   }
 }

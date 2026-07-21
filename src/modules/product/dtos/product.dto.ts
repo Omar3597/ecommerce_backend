@@ -43,6 +43,7 @@ export function toPaginatedPublicResponse(
     return {
       id: product.id,
       name: product.name,
+      slug: product.slug,
       price: product.price,
       summary: product.summary,
       stock: Math.min(product.stock, maxCartQty),
@@ -73,6 +74,7 @@ export function toPublicProductDetails(p: any, maxCartQty: number) {
   return {
     id: p.id,
     name: p.name,
+    slug: p.slug,
     description: p.description,
     summary: p.summary,
     price: p.price,

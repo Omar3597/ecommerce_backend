@@ -15,12 +15,12 @@ describe("Review Integration Tests", () => {
   });
   // ─── POST /products/:productId/reviews ─────────────────────────────────────
 
-  describe("POST /api/v1/products/:productId/reviews", () => {
+  describe("POST /api/v1/products/:productSlug/reviews", () => {
     it("should successfully create a review with a rating and comment", async () => {
       const { token, product } = await seedOrderForReview();
 
       const response = await request(app)
-        .post(`/api/v1/products/${product.id}/reviews`)
+        .post(`/api/v1/products/${product.slug}/reviews`)
         .set("Authorization", `Bearer ${token}`)
         .send({ rating: 4, comment: "This is a fantastic product!" });
 
@@ -37,7 +37,7 @@ describe("Review Integration Tests", () => {
       const { token, product } = await seedOrderForReview();
 
       const response = await request(app)
-        .post(`/api/v1/products/${product.id}/reviews`)
+        .post(`/api/v1/products/${product.slug}/reviews`)
         .set("Authorization", `Bearer ${token}`)
         .send({ rating: 6, comment: "Impossible rating" });
 
@@ -48,7 +48,7 @@ describe("Review Integration Tests", () => {
       const { product } = await seedOrderForReview();
 
       const response = await request(app)
-        .post(`/api/v1/products/${product.id}/reviews`)
+        .post(`/api/v1/products/${product.slug}/reviews`)
         .send({ rating: 5 });
 
       expect(response.status).toBe(401);
@@ -57,14 +57,14 @@ describe("Review Integration Tests", () => {
 
   // ─── GET /products/:productId/reviews ──────────────────────────────────────
 
-  describe("GET /api/v1/products/:productId/reviews", () => {
+  describe("GET /api/v1/products/:productSlug/reviews", () => {
     it("should fetch all reviews for a specific product", async () => {
       const { user } = await seedUser();
       const { product } = await seedCategoryAndProduct();
       const { review } = await seedReview(user.id, product.id);
 
       const response = await request(app).get(
-        `/api/v1/products/${product.id}/reviews`,
+        `/api/v1/products/${product.slug}/reviews`,
       );
 
       expect(response.status).toBe(200);

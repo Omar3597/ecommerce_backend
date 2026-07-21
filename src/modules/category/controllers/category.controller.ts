@@ -5,6 +5,7 @@ import {
   createCategorySchema,
   deleteCategorySchema,
   getCategorySchema,
+  getPublicCategorySchema,
   updateCategorySchema,
 } from "../validators/category.validator";
 import {
@@ -60,10 +61,10 @@ export class CategoryController {
   );
 
   public getOneCategory = catchAsync(async (req: Request, res: Response) => {
-    const validatedData = getCategorySchema.parse(req);
-    const { categoryId } = validatedData.params;
+    const validatedData = getPublicCategorySchema.parse(req);
+    const { slug } = validatedData.params;
 
-    const category = await this.categoryService.getPublicCategoryById(categoryId);
+    const category = await this.categoryService.getPublicCategoryBySlug(slug);
 
     res.status(200).json({
       status: "success",

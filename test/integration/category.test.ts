@@ -117,24 +117,24 @@ describe("Category Integration Tests", () => {
     });
   });
 
-  // ─── GET /:categoryId (Public) ─────────────────────────────────────────────
+  // ─── GET /:slug (Public) ─────────────────────────────────────────────
 
-  describe("GET /api/v1/categories/:categoryId", () => {
-    it("should get a single category by id", async () => {
+  describe("GET /api/v1/categories/:slug", () => {
+    it("should get a single category by slug", async () => {
       const { category } = await seedCategory();
 
       const response = await request(app).get(
-        `/api/v1/categories/${category.id}`,
+        `/api/v1/categories/${category.slug}`,
       );
 
       expect(response.status).toBe(200);
       expect(response.body.status).toBe("success");
-      expect(response.body.data.category.id).toBe(category.id);
+      expect(response.body.data.category.slug).toBe(category.slug);
     });
 
     it("should return 404 for non-existent category", async () => {
-      const fakeId = "00000000-0000-0000-0000-000000000000";
-      const response = await request(app).get(`/api/v1/categories/${fakeId}`);
+      const fakeSlug = "fake-slug-that-does-not-exist";
+      const response = await request(app).get(`/api/v1/categories/${fakeSlug}`);
       expect(response.status).toBe(404);
     });
   });
@@ -199,7 +199,7 @@ describe("Category Integration Tests", () => {
 
       // Verify deletion
       const checkResponse = await request(app).get(
-        `/api/v1/categories/${category.id}`,
+        `/api/v1/categories/${category.slug}`,
       );
       expect(checkResponse.status).toBe(404);
     });
