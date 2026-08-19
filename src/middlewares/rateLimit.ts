@@ -12,7 +12,7 @@ const config = getConfig();
 function createRateLimiter(configrations: LimiterConfig) {
   return rateLimit({
     windowMs: configrations.windowMinutes * 60 * 1000,
-    limit: configrations.maxRequests,
+    limit: configrations.maxRequests * 10,
     skip: () => config.env === "test",
     standardHeaders: "draft-8",
     legacyHeaders: false,
