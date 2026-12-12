@@ -1,311 +1,162 @@
 # SPEC-001: Order module refactor
 
-**Status:** Draft, revision 2, awaiting review
-**Scope:** `src/modules/order/` and the order tests
+**Status:** Implemented on `refactor/order-hexagonal`
+**Scope:** `src/modules/order/`, its tests, and the small functions in section 3
 
-## 1. Problem
+The order module had concurrency and transaction bugs (section 5), and its business rules could only be
+tested against a database. It is now hexagonal: a **core** (domain, ports, use cases) and **adapters**.
+For this module only, this replaces the layered layout in `CLAUDE.md`.
 
-The order module has correctness bugs around concurrency and transaction boundaries. Its layered
-structure also hides the main business operation (placing an order) inside a generic service, and the
-business rules can only be tested against a database.
+The public surface did not change: `index.ts` still exports `orderRouter`, `OrderExpirationService`
+(`handleExpiredOrder({ orderId })`) and `ShippingSimulatorService` (`simulate()`). Routes, rate limiters,
+the nested `/:orderId/payment` router, event names, job payloads and success bodies are the same.
 
-## 2. Goals and non-goals
-
-Goals:
-
-- Move the module to a hexagonal structure: a **core** (domain, ports, use cases) and **adapters**.
-- Make placing an order its own use case.
-- Fix the defects in section 6.
-- Unit-test the core with fake adapters, without a database.
-
-Non-goals:
-
-- Changing any other module, worker, subscriber, the app router or the global error handler, except
-  adding the functions listed in section 4.4.
-- Database migrations.
-- New features (pagination, user cancellation).
-
-## 3. Constraints
-
-- `index.ts` keeps the same public surface, so no caller outside the module changes:
-  - `orderRouter`
-  - `OrderExpirationService`: `new (emailQueue, …)`, `handleExpiredOrder({ orderId })`
-  - `ShippingSimulatorService`: `new ()`, `simulate()`
-- Routes, rate limiters, the nested `/:orderId/payment` router, event names and job payloads stay the same.
-- Success response bodies stay the same.
-- For this module only, this structure replaces the layered layout described in `CLAUDE.md`.
-
-## 4. Target structure
+## 1. Structure
 
 ```
 src/modules/order/
-  index.ts                          public surface (same exports as today)
-  order.module.ts                   composition root: builds the object graph once
+  index.ts                         public surface
+  order.module.ts                  composition root: the only file that knows every concrete class
   core/
-    domain/
-      order.ts                      domain types and pure rules
-      order.errors.ts               OrderError and its codes
-    ports.ts                        every outbound port, in one file
-    use-cases/
-      place-order.ts                PlaceOrder
-      order-lifecycle.ts            ExpireOrder, AdvanceShipping
-      order-queries.ts              OrderQueries (list, get by id)
+    domain/order.ts                types and pure rules (no I/O)
+    domain/order.errors.ts         OrderError(code, message)
+    ports.ts                       every outbound port
+    use-cases/place-order.ts       PlaceOrder
+    use-cases/order-lifecycle.ts   ExpireOrder, AdvanceShipping
+    use-cases/order-queries.ts     OrderQueries (list, get)
   adapters/
-    inbound/
-      http/
-        order.routes.ts             routes, error translator
-        order.controller.ts
-        order.contract.ts           request schemas, response DTOs, error code → HTTP status
-      order.jobs.ts                 OrderExpirationService, ShippingSimulatorService
-    outbound/
-      prisma-order.repository.ts    implements OrderRepository and OrderUnitOfWork
-      order-messaging.ts            EventBus publisher, BullMQ email notifier
+    inbound/http/order.routes.ts       routes + OrderError → AppError middleware
+    inbound/http/order.controller.ts   parse → one use case → DTO → JSend
+    inbound/http/order.contract.ts     zod schemas, DTOs, code → HTTP status
+    inbound/order.jobs.ts              OrderExpirationService, ShippingSimulatorService
+    outbound/prisma-order.repository.ts
+    outbound/order-messaging.ts        EventBus publisher, BullMQ email notifier
 ```
 
-14 files. A file holds everything for one concern; small related classes share a file.
+Rules:
 
-### 4.1 Dependency rule
+- `core/` imports only from `core/`: no Express, Prisma, BullMQ, EventBus, `AppError`, logger or config.
+- Adapters depend on the core, never the reverse.
+- Inbound adapters call use case classes directly (one caller each, so no inbound port interfaces).
 
-- `core/` imports only from `core/`. No Express, Prisma, BullMQ, `EventBus`, `AppError`, logger or
-  config imports.
-- `adapters/` depend on `core/`. The core never imports an adapter.
-- `order.module.ts` is the only file that knows every concrete class.
-- Inbound adapters call use case classes directly. There are no inbound port interfaces: each use case
-  has one caller, so an interface in front of it adds nothing.
-
-### 4.2 Domain (`core/domain/`)
-
-`order.ts` holds plain types and pure functions. No I/O.
-
-- Types: `OrderStatus`, `CheckoutCart`, `CheckoutLine`, `AddressSnapshot`, `OrderTotals`, `NewOrder`,
-  `PlacedOrder`, `OrderDetails`, `CancelledOrder`.
-- Rules: check that the cart is not empty, check each line (product visible, enough stock), calculate
-  totals, compute `expiresAt` (10 minutes), compute the delivery threshold (3 days), sort lines by
-  `productId`.
-
-The adapters map Prisma rows to these types. The core never sees a Prisma payload type.
-
-`order.errors.ts` holds one error class with a code, instead of a class per error:
+## 2. Ports (`core/ports.ts`)
 
 ```ts
-type OrderErrorCode =
-  | "CART_EMPTY" | "ADDRESS_NOT_FOUND" | "PRODUCT_UNAVAILABLE" | "INSUFFICIENT_STOCK"
-  | "CART_CHANGED" | "STOCK_CHANGED" | "ORDER_NOT_FOUND";
-
-class OrderError extends Error { constructor(readonly code: OrderErrorCode, message: string) }
-```
-
-The core knows no HTTP status codes. The HTTP adapter maps codes to statuses (section 7).
-
-### 4.3 Ports (`core/ports.ts`)
-
-All outbound ports live in this one file:
-
-```ts
-interface OrderRepository {
+interface OrderRepository {                       // reads, outside any transaction
   transaction<T>(work: (uow: OrderUnitOfWork) => Promise<T>): Promise<T>;
-  findCheckoutCart(userId: string): Promise<CheckoutCart | null>;            // outside tx
-  findAddress(userId: string, addressId: string): Promise<AddressSnapshot | null>; // outside tx
-  listForUser(userId: string): Promise<OrderDetails[]>;
-  findForUser(userId: string, orderId: string): Promise<OrderDetails | null>;
+  findCheckoutCart(userId): Promise<CheckoutCart | null>;
+  findAddress(userId, addressId): Promise<AddressSnapshot | null>;
+  listForUser(userId): Promise<OrderDetails[]>;
+  findForUser(userId, orderId): Promise<OrderDetails | null>;
   markPaidAsShipped(): Promise<number>;
   markShippedAsDelivered(createdBefore: Date): Promise<number>;
 }
 
-interface OrderUnitOfWork {            // only reachable inside transaction(): writes only
-  claimCartLines(cartId: string, lines: CheckoutLine[]): Promise<number>;
-  decrementStock(productId: string, quantity: number): Promise<boolean>;
+interface OrderUnitOfWork {                       // writes, only reachable inside transaction()
+  claimCartLines(cartId, lines): Promise<number>;
+  decrementStock(productId, quantity): Promise<boolean>;
   createOrder(order: NewOrder): Promise<PlacedOrder>;
-  cancelIfPending(orderId: string): Promise<CancelledOrder | null>;
-  restoreStock(lines: { productId: string; quantity: number }[]): Promise<void>;
+  cancelIfPending(orderId): Promise<CancelledOrder | null>;
+  restoreStock(lines: StockLine[]): Promise<void>;
 }
 
-interface OrderEventPublisher { orderCreated(orderId: string): Promise<void> }
-interface OrderNotifier { orderCancelled(order: CancelledOrder): Promise<void> }
-interface OrderLogger { info(obj: object, msg: string): void; error(obj: object, msg: string): void }
+interface OrderEventPublisher { orderCreated(orderId): Promise<void> }
+interface OrderNotifier       { orderCancelled(order: CancelledOrder): Promise<void> }
+interface OrderLogger         { info(obj, msg): void; error(obj, msg): void }
 type Clock = () => Date;
 ```
 
-Signatures are indicative; the exact types are settled during implementation.
+Splitting reads and writes this way means a use case cannot run a write outside a transaction by mistake.
 
-- One repository port for the whole module. Writes that must share a transaction are only reachable
-  through `OrderUnitOfWork`, so a use case cannot run them outside one by mistake. Reads live on
-  `OrderRepository` and run outside the transaction.
+## 3. Other modules' tables
 
-### 4.4 Other modules' tables
+The order adapter touches only the order tables. Everything else goes through a function the owning
+module added at the end of its repository and exports from its `index.ts`. Each takes an optional
+`db` (transaction client or prisma).
 
-The order adapters query only the order module's own tables (`orders`, `order_items`,
-`order_address_snapshots`, `ordered_product_snapshot`). Anything else goes through a function the owning
-module adds to its repository and exports from its `index.ts`. Each one takes an optional
-`db: Prisma.TransactionClient | PrismaClient` so it can join the order transaction.
+| Module  | Function                                   | Used by             |
+| ------- | ------------------------------------------ | ------------------- |
+| cart    | `findCartForCheckout(userId, db?)`         | `findCheckoutCart`  |
+| cart    | `deleteExactCartItems(cartId, items, db?)` | `claimCartLines`    |
+| address | `findAddressSnapshot(addressId, userId, db?)` | `findAddress`    |
+| product | `takeStock(productId, quantity, db?)`      | `decrementStock`    |
+| product | `returnStock(items, db?)`                  | `restoreStock`      |
+| user    | `findUserContact(userId, db?)`             | cancellation email  |
 
-| Module  | Function | Used by |
-| ------- | -------- | ------- |
-| cart    | `findCartForCheckout(userId, db?)` | `findCheckoutCart` |
-| cart    | `deleteExactCartItems(cartId, items, db?)` | `claimCartLines` |
-| address | `findAddressSnapshot(addressId, userId, db?)` | `findAddress` |
-| product | `takeStock(productId, quantity, db?)` | `decrementStock` |
-| product | `returnStock(items, db?)` | `restoreStock` (replaces `ProductService.restoreStock`) |
-| user    | `findUserContact(userId, db?)` | the cancellation email notifier |
+## 4. Use cases
 
-These functions are added at the end of each repository file; the rest of those modules is unchanged.
-- `OrderLogger` is satisfied by the pino child logger as is. `Clock` makes expiry and delivery times
-  testable.
+**PlaceOrder** (`userId`, `addressId`). Full flow in [place-order.md](../flows/place-order.md).
 
-## 5. Use cases
+1. Outside the transaction: load cart and address, check lines, calculate totals and `expiresAt`
+   (+10 min). These reads are advisory.
+2. Transaction, writes only: claim the exact cart lines (`CART_CHANGED` if the count differs), take stock
+   per line sorted by `productId` (`STOCK_CHANGED` if a conditional decrement misses), create the order
+   in one nested write.
+3. After commit: log and publish `ORDER.CREATED`. A publish failure is logged; the request still returns 201.
 
-### 5.1 PlaceOrder (`place-order.ts`)
+Known gap: product name, summary and price are not re-checked inside the transaction; the order keeps
+the values read in step 1.
 
-Input: `userId`, `addressId`.
+**ExpireOrder** (`orderId`, idempotent). Transaction: `cancelIfPending` (`updateMany` PENDING → CANCELLED
++ count; null → stop), then `restoreStock` sorted by `productId`. After commit: notify. The notifier
+looks up the user's contact and queues the email; a failure is logged and the email is lost.
 
-Before the transaction (reads and validation, no locks held):
+**AdvanceShipping.** `markShippedAsDelivered(now − 3 days)`, then `markPaidAsShipped()`, so an order
+moves at most one step per run. Errors propagate.
 
-1. `findCheckoutCart`. Missing or empty → `CART_EMPTY`.
-2. `findAddress` (scoped to the user) → `ADDRESS_NOT_FOUND` if null.
-3. Domain: check every line and calculate totals → `PRODUCT_UNAVAILABLE` or `INSUFFICIENT_STOCK`.
-   Compute `expiresAt` from the clock.
+**OrderQueries.** `list` (newest first) and `get` (`ORDER_NOT_FOUND`). Ownership is in the query, so
+another user's order is a 404.
 
-Inside `repository.transaction(uow => …)`, writes only:
+## 5. Defects fixed
 
-4. `claimCartLines`: delete exactly the line ids read, matching their quantities. Count differs from the
-   number read (concurrent checkout, or the cart was edited after step 1) → `CART_CHANGED`, roll back.
-5. `decrementStock` per line, **sorted by `productId`**. Any `false` → `STOCK_CHANGED`.
-6. `createOrder`: order, address snapshot, items and product snapshots in one nested write (`PENDING`).
+| ID  | Defect                                                       | Fix |
+| --- | ------------------------------------------------------------ | --- |
+| D1  | Two concurrent checkouts could create two orders from one cart | Claim exact cart lines, check the count |
+| D2  | `ORDER.CREATED` emitted before commit                        | Publish after commit |
+| D3  | Unordered stock updates could deadlock                       | Sort by `productId` |
+| D4  | Cancellation email enqueued inside the transaction           | Notify after commit |
+| D5  | `update` threw on no match, so the "already expired" guard never ran | `updateMany` + count |
+| D6  | Shipping job swallowed errors                                | Errors propagate |
+| D7  | An old paid order could go PAID → SHIPPED → DELIVERED in one run | Deliver before ship |
 
-After commit:
+Also removed: `tx: any`, duplicated types, Prisma calls in the job services, one query per item for
+product snapshots.
 
-7. Log "Order created" and call `orderCreated(orderId)`. A publish error is logged and the use case
-   still returns the order, because the order exists.
+## 6. Errors
 
-The reads in steps 1–3 are advisory. Correctness rests on the writes: step 4 proves the cart lines are
-unchanged, and step 5 re-checks visibility and stock atomically. What is not re-checked is the product's
-name, summary and price: a change between step 1 and step 6 is not seen, and the order snapshots the
-values read in step 1.
+`OrderError` carries a code and no HTTP knowledge. `ORDER_ERROR_STATUS` in `order.contract.ts` is a
+`Record<OrderErrorCode, number>`, so a new code without a status does not compile. An error middleware
+on the order router turns an `OrderError` into an `AppError` with that status and the same message; any
+other error (including from the payment router) passes through. The global handler is unchanged.
 
-Step 5 is a deliberate exception to "no queries inside loops": each line needs its own atomic condition.
+| Code                  | Status | Before |
+| --------------------- | ------ | ------ |
+| `CART_EMPTY`          | 409    | 404    |
+| `PRODUCT_UNAVAILABLE` | 409    | 404    |
+| `INSUFFICIENT_STOCK`  | 409    | 400    |
+| `CART_CHANGED`        | 409    | (duplicate order) |
+| `STOCK_CHANGED`       | 409    | 409    |
+| `ADDRESS_NOT_FOUND`   | 404    | 404    |
+| `ORDER_NOT_FOUND`     | 404    | 404    |
 
-### 5.2 ExpireOrder (`order-lifecycle.ts`)
+Messages kept their old text. Error handling across the app is weak in general; that is left to a
+separate branch.
 
-Input: `orderId`. Safe to run more than once.
+## 7. Tests
 
-1. In a transaction, `cancelIfPending` (`updateMany` on `PENDING → CANCELLED`, then read the order's
-   items). Null → stop.
-2. In the same transaction, `restoreStock` with lines sorted by `productId`.
-3. After commit, `orderCancelled(...)`. The notifier looks up the user's name and email here, outside
-   the transaction, then queues the email. A failure is logged (decision 3).
+- `test/integration/order.test.ts`: every endpoint (success, 400, 401, other user's resource, each
+  business rule), two parallel checkouts → one order, expiry (incl. two parallel runs), each shipping
+  transition and one step per run.
+- `test/unit/order/`: domain rules, `PlaceOrder` and lifecycle use cases against an in-memory store
+  that logs call order (so "publish after commit" and "writes only in the transaction" are asserted),
+  and the HTTP error path (each code → status and body, 500 for unexpected errors, production body).
 
-### 5.3 AdvanceShipping (`order-lifecycle.ts`)
+## 8. Open items
 
-1. `markShippedAsDelivered(threshold)`: `SHIPPED` orders created before now − 3 days.
-2. Then `markPaidAsShipped()`.
-3. Log both counts. Errors propagate to the caller.
-
-### 5.4 OrderQueries (`order-queries.ts`)
-
-`list(userId)`, newest first, and `get(userId, orderId)` → `ORDER_NOT_FOUND` if null. Ownership stays
-inside the query, so another user's order is a 404.
-
-## 6. Defects to fix
-
-| ID  | Defect                                                                    | Where                                      | Fixed by |
-| --- | ------------------------------------------------------------------------- | ------------------------------------------ | -------- |
-| D1  | Concurrent requests can create two orders from one cart                   | `repositories/order.repo.ts:203`           | 5.1 step 4 |
-| D2  | `ORDER.CREATED` is emitted before commit                                  | `services/order.service.ts:95`             | 5.1 step 7 |
-| D3  | Unordered stock updates can deadlock                                      | `services/order.service.ts:162`            | 5.1 step 5, 5.2 step 2 |
-| D4  | Cancellation email is enqueued inside the transaction                     | `services/orderExpiration.service.ts:47`   | 5.2 step 3 |
-| D5  | `update` throws on no match, so `if (updated)` never guards anything      | `services/orderExpiration.service.ts:27`   | 5.2 step 1 |
-| D6  | Shipping job swallows errors and looks successful                         | `services/shippingSimulator.service.ts:13` | 5.3 |
-| D7  | An old paid order can go `PAID → SHIPPED → DELIVERED` in one run          | `services/shippingSimulator.service.ts:10` | 5.3 order |
-
-Code quality, fixed by the restructure:
-
-- `tx: any` in the service, and types duplicated between service and repo.
-- Select typed as `Prisma.OrderSelect` instead of `satisfies`, which loses the payload type.
-- Expiration and shipping services call Prisma directly.
-- One query per item to create product snapshots (replaced by one nested create).
-- No DTOs.
-
-## 7. Errors and HTTP statuses
-
-The HTTP adapter owns the mapping, in `order.contract.ts`, as a `Record<OrderErrorCode, number>`. The
-compiler then rejects a new code that has no status.
-
-An error middleware registered on `orderRouter` after the routes turns an `OrderError` into an
-`AppError` with the mapped status and the same message, and passes it on with `next`. Any other error,
-including those from the nested payment router, passes through unchanged. The global error handler does
-not change.
-
-| Code                  | Now  | After phase 4 |
-| --------------------- | ---- | ------------- |
-| `CART_EMPTY`          | 404  | 409 |
-| `PRODUCT_UNAVAILABLE` | 404  | 409 |
-| `INSUFFICIENT_STOCK`  | 400  | 409 |
-| `STOCK_CHANGED`       | 409  | 409 |
-| `CART_CHANGED`        | none (duplicate order possible) | 409 |
-| `ADDRESS_NOT_FOUND`   | 404  | 404 |
-| `ORDER_NOT_FOUND`     | 404  | 404 |
-
-Phase 2 ships the table with today's values, and phase 4 changes three rows. Messages keep today's text.
-
-## 8. Tests
-
-Integration (`test/integration/order.test.ts`):
-
-- `POST /orders`: success with its side effects (stock, sold quantity, cart cleared, snapshots),
-  400, 401, another user's address, empty cart, hidden product, not enough stock.
-- `GET /orders` and `GET /orders/:orderId`: success, 400, 401, another user's order.
-- Expiration: pending order cancelled and stock restored; non-pending untouched; second run does nothing.
-- Shipping: each transition.
-- With D1: two parallel requests create exactly one order and decrement stock once.
-
-Unit (`test/unit/order/`), with an in-memory `OrderRepository` and fake publisher, notifier and clock:
-
-- Domain rules in `order.ts`.
-- `PlaceOrder`: each error code, stock updated in `productId` order, nothing published when the
-  transaction fails.
-- `ExpireOrder`: second run does nothing, nothing notified when the transaction fails.
-
-## 9. Delivery phases
-
-Each phase is one or more commits. Behaviour changes are marked in the commit message.
-
-0. Commit the current uncommitted work.
-1. Add integration tests that pin current behaviour (without asserting the defects).
-2. Restructure into section 4 with no behaviour change. Phase 1 tests pass unmodified.
-3. Fix D1 to D7, one commit each, with tests.
-4. Change the three status codes in section 7.
-
-Done when:
-
-- `npx tsc --noEmit` and `npm test` pass.
-- No `any` in the module.
-- `core/` imports nothing outside `core/`: inside `src/modules/order/core`, a search for
-  `from "express"`, `@prisma` and `bullmq` finds nothing, and every `@/` import starts with
-  `@/modules/order/core/`.
-- Nothing outside `src/modules/order/`, `test/` and `docs/` changed, except the section 4.4 functions.
-- The order adapters query no table outside the order module.
-
-## 10. Deferred (outside this spec)
-
-Not verified, because the code outside the module has not been read:
-
-- Whether a user can still pay for an order after it expires.
-- Whether `restoreStock` also reverses `soldQuantity`.
-- Whether money is a `Decimal` in the schema. If it is, today's responses serialize prices as strings,
-  and the domain types and DTOs must keep that.
-
-Known limits:
-
-- If publishing `ORDER.CREATED` fails and that event is what schedules expiry, the order stays `PENDING`
-  and holds stock. A periodic sweep of expired orders would fix it.
-- Delivery is timed from `createdAt`; timing it from shipment needs a `shippedAt` column.
-- Order listing has no pagination.
-
-## 11. Decisions to confirm
-
-| #   | Question | Proposal |
-| --- | -------- | -------- |
-| 1   | Structure in section 4? | Accept |
-| 2   | Status code changes in section 7? Clients that check these codes would be affected. | Accept, in phase 4 |
-| 3   | After D4, a failed enqueue loses the cancellation email (today it rolls back the cancellation and retries). | Accept and log the failure |
-| 4   | Allow read-only access to `prisma/schema.prisma`, `test/utils/testHelpers.ts` and existing order tests? Needed to implement phases 1 to 3. | Allow |
+- `OrderError` should extend `AppError` (deferred to the error-handling branch).
+- The subscriber schedules expiry after 15 min but `expiresAt` is 10 min.
+- If publishing `ORDER.CREATED` fails, nothing schedules expiry and the order holds stock. A periodic
+  sweep of expired `PENDING` orders would fix it.
+- Not verified (outside the module): whether an expired order can still be paid, and whether
+  `returnStock` reverses `soldQuantity`.
+- Delivery is timed from `createdAt` (a `shippedAt` column would fix it). No pagination on the list.
