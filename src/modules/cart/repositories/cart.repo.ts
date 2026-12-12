@@ -1,4 +1,5 @@
-import { prisma } from "../../../lib/prisma";
+import type { Prisma, PrismaClient } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
 
 export class CartRepo {
   getOrCreateCart(userId: string) {
@@ -89,4 +90,52 @@ export class CartRepo {
       where: { cartId },
     });
   }
+}
+
+// ─── Used by the order module (checkout) ─────────────────────────────────────
+
+type Db = Prisma.TransactionClient | PrismaClient;
+
+/** The user's cart with the product data checkout needs. */
+export function findCartForCheckout(userId: string, db: Db = prisma) {
+  return db.cart.findUnique({
+    where: { userId },
+    select: {
+      id: true,
+      items: {
+        select: {
+          id: true,
+          quantity: true,
+          product: {
+            select: {
+              id: true,
+              name: true,
+              summary: true,
+              price: true,
+              stock: true,
+              isHidden: true,
+            },
+          },
+        },
+      },
+    },
+  });
+}
+
+/**
+ * Deletes exactly the given items (same id and quantity) from the cart.
+ * Returns how many were deleted.
+ */
+export async function deleteExactCartItems(
+  cartId: string,
+  items: { id: string; quantity: number }[],
+  db: Db = prisma,
+): Promise<number> {
+  const { count } = await db.cartItem.deleteMany({
+    where: {
+      cartId,
+      OR: items.map((item) => ({ id: item.id, quantity: item.quantity })),
+    },
+  });
+  return count;
 }

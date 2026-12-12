@@ -1,9 +1,10 @@
+import type { PrismaClient } from "@prisma/client";
 import { Prisma } from "@prisma/client";
-import { prisma } from "../../../lib/prisma";
+import { prisma } from "@/lib/prisma";
 import {
   CreateAddressInput,
   UpdateAddressInput,
-} from "../validators/address.validator";
+} from "@/modules/address/validators/address.validator";
 
 const addressSelect: Prisma.AddressSelect = {
   id: true,
@@ -88,4 +89,24 @@ export class AddressRepo {
       },
     });
   }
+}
+
+// ─── Used by the order module (address snapshot) ─────────────────────────────
+
+/** The fields an order copies from the address; `null` if not the user's. */
+export function findAddressSnapshot(
+  addressId: string,
+  userId: string,
+  db: Prisma.TransactionClient | PrismaClient = prisma,
+) {
+  return db.address.findFirst({
+    where: { id: addressId, userId },
+    select: {
+      fullName: true,
+      phone: true,
+      city: true,
+      street: true,
+      building: true,
+    },
+  });
 }
