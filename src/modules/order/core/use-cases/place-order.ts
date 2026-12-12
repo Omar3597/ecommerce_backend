@@ -35,13 +35,15 @@ export class PlaceOrder {
       checkLines(cart.lines);
       const totals = calculateTotals(cart.lines);
 
-      const order = await uow.createOrder({
-        userId,
-        address,
-        totals,
-        lines: cart.lines,
-        expiresAt: orderExpiresAt(this.clock()),
-      });
+      // Claim the lines before touching stock: a concurrent checkout of the
+      // same cart deletes nothing here and rolls back.
+      const claimed = await uow.claimCartLines(cart.id, cart.lines);
+      if (claimed !== cart.lines.length) {
+        throw new OrderError(
+          "CART_CHANGED",
+          "Cart changed. Please refresh your cart",
+        );
+      }
 
       for (const line of cart.lines) {
         const updated = await uow.decrementStock(line.product.id, line.quantity);
@@ -53,7 +55,13 @@ export class PlaceOrder {
         }
       }
 
-      await uow.clearCart(cart.id);
+      const order = await uow.createOrder({
+        userId,
+        address,
+        totals,
+        lines: cart.lines,
+        expiresAt: orderExpiresAt(this.clock()),
+      });
 
       this.logger.info(
         { action: "CREATE_ORDER", userId, addressId, entityId: order.id },

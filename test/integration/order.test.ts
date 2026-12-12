@@ -134,6 +134,26 @@ describe("Order Integration Tests", () => {
       expect(ttlMs).toBeLessThanOrEqual(10 * 60 * 1000 + 1000);
     });
 
+    it("creates one order when the same cart is checked out twice at once", async () => {
+      const { token, address, product } = await seedOrderPrerequisites();
+
+      const responses = await Promise.all([
+        placeOrder(token, address.id),
+        placeOrder(token, address.id),
+      ]);
+
+      expect(responses.map((r) => r.status).sort()).toEqual([201, 409]);
+      const conflict = responses.find((r) => r.status === 409)!;
+      expect(conflict.body.message).toBe(
+        "Cart changed. Please refresh your cart",
+      );
+      expect(await prisma.order.count()).toBe(1);
+      expect(await productState(product.id)).toEqual({
+        stock: 8,
+        soldQuantity: 2,
+      });
+    });
+
     it("returns 400 when addressId is not a UUID", async () => {
       const { token } = await seedOrderPrerequisites();
 

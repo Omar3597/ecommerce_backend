@@ -5,6 +5,7 @@ import type {
   AddressSnapshot,
   CancelledOrder,
   CheckoutCart,
+  CheckoutLine,
   NewOrder,
   OrderDetails,
   PlacedOrder,
@@ -149,8 +150,14 @@ class PrismaOrderUnitOfWork implements OrderUnitOfWork {
     });
   }
 
-  async clearCart(cartId: string): Promise<void> {
-    await this.tx.cartItem.deleteMany({ where: { cartId } });
+  async claimCartLines(cartId: string, lines: CheckoutLine[]): Promise<number> {
+    const { count } = await this.tx.cartItem.deleteMany({
+      where: {
+        cartId,
+        OR: lines.map((line) => ({ id: line.itemId, quantity: line.quantity })),
+      },
+    });
+    return count;
   }
 
   async decrementStock(productId: string, quantity: number): Promise<boolean> {

@@ -40,8 +40,22 @@ describe("PlaceOrder", () => {
       expiresAt: new Date("2026-01-10T12:10:00.000Z"),
     });
     expect(store.log).toContain("decrementStock:p1:2");
-    expect(store.log).toContain("clearCart:cart-1");
     expect(store.log).toContain("publish:order-1");
+  });
+
+  it("claims the cart lines before touching stock", async () => {
+    await run();
+
+    const claim = store.log.indexOf("claimCartLines:cart-1:1");
+    const decrement = store.log.indexOf("decrementStock:p1:2");
+    expect(claim).toBeGreaterThan(-1);
+    expect(claim).toBeLessThan(decrement);
+  });
+
+  it("fails with CART_CHANGED when the lines were already claimed", async () => {
+    store.alreadyClaimed = 1;
+    await expectCode("CART_CHANGED");
+    expect(store.log.some((e) => e.startsWith("decrementStock"))).toBe(false);
   });
 
   it("fails with CART_EMPTY when there is no cart", async () => {

@@ -108,8 +108,12 @@ export class FakeOrderStore implements OrderRepository, OrderUnitOfWork {
     return this.address;
   }
 
-  async clearCart(cartId: string): Promise<void> {
-    this.log.push(`clearCart:${cartId}`);
+  /** Lines a concurrent checkout already took; claiming them deletes nothing. */
+  alreadyClaimed = 0;
+
+  async claimCartLines(cartId: string, lines: CheckoutLine[]): Promise<number> {
+    this.log.push(`claimCartLines:${cartId}:${lines.length}`);
+    return lines.length - this.alreadyClaimed;
   }
 
   async decrementStock(productId: string, quantity: number): Promise<boolean> {

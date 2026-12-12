@@ -3,6 +3,7 @@ export type OrderErrorCode =
   | "ADDRESS_NOT_FOUND"
   | "PRODUCT_UNAVAILABLE"
   | "INSUFFICIENT_STOCK"
+  | "CART_CHANGED"
   | "STOCK_CHANGED"
   | "ORDER_NOT_FOUND";
 

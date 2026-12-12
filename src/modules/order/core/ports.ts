@@ -2,6 +2,7 @@ import type {
   AddressSnapshot,
   CancelledOrder,
   CheckoutCart,
+  CheckoutLine,
   NewOrder,
   OrderDetails,
   PlacedOrder,
@@ -24,7 +25,11 @@ export interface OrderRepository {
 export interface OrderUnitOfWork {
   findCheckoutCart(userId: string): Promise<CheckoutCart | null>;
   findAddress(userId: string, addressId: string): Promise<AddressSnapshot | null>;
-  clearCart(cartId: string): Promise<void>;
+  /**
+   * Deletes exactly the given cart lines (same id and quantity). Returns how
+   * many were deleted; fewer than given means the cart changed meanwhile.
+   */
+  claimCartLines(cartId: string, lines: CheckoutLine[]): Promise<number>;
   /** Conditional decrement; `false` when the product is hidden or short. */
   decrementStock(productId: string, quantity: number): Promise<boolean>;
   createOrder(order: NewOrder): Promise<PlacedOrder>;
