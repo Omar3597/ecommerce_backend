@@ -58,6 +58,21 @@ describe("PlaceOrder", () => {
     expect(store.log.some((e) => e.startsWith("decrementStock"))).toBe(false);
   });
 
+  it("decrements stock in productId order", async () => {
+    store.cart = {
+      id: "cart-1",
+      lines: [line("p3", 1), line("p1", 1), line("p2", 1)],
+    };
+
+    await run();
+
+    expect(store.log.filter((e) => e.startsWith("decrementStock"))).toEqual([
+      "decrementStock:p1:1",
+      "decrementStock:p2:1",
+      "decrementStock:p3:1",
+    ]);
+  });
+
   it("publishes only after the transaction commits", async () => {
     await run();
 

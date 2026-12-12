@@ -29,6 +29,23 @@ describe("ExpireOrder", () => {
     expect(store.log).toContain("notify:o1");
   });
 
+  it("restores stock in productId order", async () => {
+    store.cancellable = {
+      id: "o1",
+      userId: "u1",
+      email: null,
+      name: null,
+      lines: [
+        { productId: "p2", quantity: 1 },
+        { productId: "p1", quantity: 3 },
+      ],
+    };
+
+    await new ExpireOrder(store, store.notifier(), store.logger()).execute("o1");
+
+    expect(store.log).toContain("restoreStock:p1:3,p2:1");
+  });
+
   it("does nothing when the order is not pending", async () => {
     await new ExpireOrder(store, store.notifier(), store.logger()).execute("o1");
 

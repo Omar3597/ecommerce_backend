@@ -1,4 +1,7 @@
-import { deliveryThreshold } from "@/modules/order/core/domain/order";
+import {
+  deliveryThreshold,
+  sortByProductId,
+} from "@/modules/order/core/domain/order";
 import type {
   Clock,
   OrderLogger,
@@ -19,7 +22,9 @@ export class ExpireOrder {
       const cancelled = await uow.cancelIfPending(orderId);
       if (!cancelled) return;
 
-      await uow.restoreStock(cancelled.lines);
+      await uow.restoreStock(
+        sortByProductId(cancelled.lines, (l) => l.productId),
+      );
 
       this.logger.info(
         { action: "EXPIRE_ORDER", orderId },

@@ -3,6 +3,7 @@ import {
   checkLines,
   ensureCartHasLines,
   orderExpiresAt,
+  sortByProductId,
   type PlacedOrder,
 } from "@/modules/order/core/domain/order";
 import { OrderError } from "@/modules/order/core/domain/order.errors";
@@ -45,7 +46,7 @@ export class PlaceOrder {
         );
       }
 
-      for (const line of cart.lines) {
+      for (const line of sortByProductId(cart.lines, (l) => l.product.id)) {
         const updated = await uow.decrementStock(line.product.id, line.quantity);
         if (!updated) {
           throw new OrderError(

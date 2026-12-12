@@ -131,6 +131,19 @@ export function calculateTotals(lines: CheckoutLine[]): OrderTotals {
   return { subtotal, shippingFee, total: subtotal + shippingFee };
 }
 
+/**
+ * Stock rows must always be locked in the same order, or two transactions
+ * touching the same products can deadlock.
+ */
+export function sortByProductId<T>(
+  items: readonly T[],
+  productIdOf: (item: T) => string,
+): T[] {
+  return [...items].sort((a, b) =>
+    productIdOf(a) < productIdOf(b) ? -1 : productIdOf(a) > productIdOf(b) ? 1 : 0,
+  );
+}
+
 export function orderExpiresAt(now: Date): Date {
   return new Date(now.getTime() + ORDER_TTL_MS);
 }
