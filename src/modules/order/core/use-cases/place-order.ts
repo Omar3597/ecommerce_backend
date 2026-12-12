@@ -24,7 +24,7 @@ export class PlaceOrder {
   ) {}
 
   async execute({ userId, addressId }: PlaceOrderInput): Promise<PlacedOrder> {
-    return this.repository.transaction(async (uow) => {
+    const order = await this.repository.transaction(async (uow) => {
       const cart = ensureCartHasLines(await uow.findCheckoutCart(userId));
 
       const address = await uow.findAddress(userId, addressId);
@@ -55,21 +55,29 @@ export class PlaceOrder {
         }
       }
 
-      const order = await uow.createOrder({
+      return uow.createOrder({
         userId,
         address,
         totals,
         lines: cart.lines,
         expiresAt: orderExpiresAt(this.clock()),
       });
-
-      this.logger.info(
-        { action: "CREATE_ORDER", userId, addressId, entityId: order.id },
-        "Order created",
-      );
-      await this.events.orderCreated(order.id);
-
-      return order;
     });
+
+    // Committed from here on: the order exists whatever happens next.
+    this.logger.info(
+      { action: "CREATE_ORDER", userId, addressId, entityId: order.id },
+      "Order created",
+    );
+    try {
+      await this.events.orderCreated(order.id);
+    } catch (err) {
+      this.logger.error(
+        { err, orderId: order.id },
+        "Failed to publish order created event",
+      );
+    }
+
+    return order;
   }
 }

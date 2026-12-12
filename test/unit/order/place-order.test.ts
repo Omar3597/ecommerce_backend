@@ -58,6 +58,29 @@ describe("PlaceOrder", () => {
     expect(store.log.some((e) => e.startsWith("decrementStock"))).toBe(false);
   });
 
+  it("publishes only after the transaction commits", async () => {
+    await run();
+
+    expect(store.log.indexOf("publish:order-1")).toBeGreaterThan(
+      store.log.indexOf("commit"),
+    );
+  });
+
+  it("publishes nothing when the commit fails", async () => {
+    store.failCommit = true;
+
+    await expect(run()).rejects.toThrow("commit failed");
+    expect(store.log.some((e) => e.startsWith("publish"))).toBe(false);
+  });
+
+  it("still returns the order when publishing fails", async () => {
+    const logger = store.logger();
+    placeOrder = new PlaceOrder(store, store.publisher(true), logger, clock);
+
+    await expect(run()).resolves.toMatchObject({ id: "order-1" });
+    expect(logger.errors).toHaveLength(1);
+  });
+
   it("fails with CART_EMPTY when there is no cart", async () => {
     store.cart = null;
     await expectCode("CART_EMPTY");

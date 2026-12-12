@@ -147,10 +147,11 @@ export class FakeOrderStore implements OrderRepository, OrderUnitOfWork {
     );
   }
 
-  publisher(): OrderEventPublisher {
+  publisher(fail = false): OrderEventPublisher {
     return {
       orderCreated: async (orderId) => {
         this.log.push(`publish:${orderId}`);
+        if (fail) throw new Error("bus down");
       },
     };
   }
