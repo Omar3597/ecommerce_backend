@@ -74,7 +74,6 @@ const checkoutCartSelect = {
 
 const cancellableOrderSelect = {
   id: true,
-  status: true,
   userId: true,
   user: { select: { email: true, name: true } },
   items: { select: { productId: true, quantity: true } },
@@ -200,17 +199,18 @@ class PrismaOrderUnitOfWork implements OrderUnitOfWork {
   }
 
   async cancelIfPending(orderId: string): Promise<CancelledOrder | null> {
-    const order = await this.tx.order.findUnique({
-      where: { id: orderId },
-      select: cancellableOrderSelect,
-    });
-    if (!order || order.status !== "PENDING") return null;
-
-    await this.tx.order.update({
+    // The status condition is checked by the write itself, so a concurrent
+    // run gets count 0 instead of acting on a stale read.
+    const { count } = await this.tx.order.updateMany({
       where: { id: orderId, status: "PENDING" },
       data: { status: "CANCELLED" },
     });
+    if (count === 0) return null;
 
+    const order = await this.tx.order.findUniqueOrThrow({
+      where: { id: orderId },
+      select: cancellableOrderSelect,
+    });
     return toCancelledOrder(order);
   }
 

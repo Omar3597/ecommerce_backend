@@ -450,6 +450,26 @@ describe("Order Integration Tests", () => {
       expect(add).toHaveBeenCalledTimes(1);
     });
 
+    it("cancels once when two expiry jobs run at the same time", async () => {
+      const { token, address, product } = await seedOrderPrerequisites();
+      const createRes = await placeOrder(token, address.id);
+      const orderId = createRes.body.data.order.id;
+      const { service, add } = makeService();
+
+      await expect(
+        Promise.all([
+          service.handleExpiredOrder({ orderId }),
+          service.handleExpiredOrder({ orderId }),
+        ]),
+      ).resolves.toEqual([undefined, undefined]);
+
+      expect(await productState(product.id)).toEqual({
+        stock: 10,
+        soldQuantity: 0,
+      });
+      expect(add).toHaveBeenCalledTimes(1);
+    });
+
     it("leaves a non-pending order untouched", async () => {
       const { user, address, product } = await seedOrderPrerequisites();
       const { order } = await seedOrder(
