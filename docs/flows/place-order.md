@@ -1,62 +1,44 @@
 # Flow: Place order
 
-`POST /orders`. This is the **proposed** flow from [SPEC-001](../specs/001-order-module-refactor.md),
-not what the code does today. HTTP statuses shown are the values after phase 4.
-
+`POST /orders`, as implemented by `PlaceOrder` ([SPEC-001](../specs/001-order-module-refactor.md)).
 
 ## 1. Data flow
 
+One path from request to response. Arrows carry data; each step lists the errors it can raise.
+Any error stops the flow, and the router maps its code to an HTTP status (spec section 6).
+
 ```mermaid
 flowchart TD
-    client([Client])
+    req(["Client: POST /orders"])
 
-    subgraph inbound["Inbound adapter: HTTP"]
-        p1["1. Authenticate, rate limit, validate"]
-        map["Map OrderError code to HTTP status"]
+    validate["<b>HTTP adapter</b><br/>auth, rate limit, validate body<br/><i>400 · 401</i>"]
+
+    read["<b>Read</b> (no transaction)<br/>cart.findCartForCheckout<br/>address.findAddressSnapshot<br/><i>CART_EMPTY · ADDRESS_NOT_FOUND</i>"]
+
+    check["<b>Domain</b> (pure)<br/>check lines, totals, expiresAt<br/><i>PRODUCT_UNAVAILABLE · INSUFFICIENT_STOCK</i>"]
+
+    subgraph tx["Transaction: writes only"]
+        direction TB
+        claim["<b>Claim cart lines</b><br/>cart.deleteExactCartItems<br/><i>CART_CHANGED</i>"]
+        stock["<b>Take stock</b>, sorted by productId<br/>product.takeStock<br/><i>STOCK_CHANGED</i>"]
+        create["<b>Create order</b><br/>order + items + snapshots<br/>status PENDING"]
+        claim --> stock --> create
     end
 
-    subgraph core["Core: PlaceOrder"]
-        p2["2. Load cart and address<br/>(no transaction)"]
-        p3["3. Check lines, calculate totals<br/>(domain, no I/O)"]
-        subgraph tx["Transaction: writes only"]
-            p4["4. Claim cart lines"]
-            p5["5. Decrement stock<br/>(sorted by productId)"]
-            p6["6. Create order"]
-        end
-        p7["7. Publish event<br/>(after commit)"]
-    end
+    publish["<b>After commit</b><br/>log, publish ORDER.CREATED<br/><i>failure logged, not returned</i>"]
 
-    subgraph others["Other modules (exported repo functions)"]
-        cart[(Cart items)]
-        address[(Address)]
-        product[(Product)]
-    end
-    order[(Order, items,<br/>snapshots)]
-    outside[["Subscriber and queue<br/>(outside this module)"]]
+    res(["201: id, status, total, createdAt"])
 
-    client -->|"addressId, token"| p1
-    p1 -->|"userId, addressId"| p2
-    cart -->|"findCartForCheckout"| p2
-    address -->|"findAddressSnapshot"| p2
-    p2 -->|"lines, address"| p3
-    p3 -->|"line ids, quantities"| p4
-    p4 -->|"deleteExactCartItems"| cart
-    p4 --> p5
-    p5 -->|"takeStock"| product
-    p5 --> p6
-    p3 -->|"totals, address and product copies"| p6
-    p6 -->|"PENDING, expiresAt"| order
-    p6 -->|"placed order"| p7
-    p7 -->|"orderId"| outside
-    p7 -->|"201: id, status, total, createdAt"| client
-    p2 -. "OrderError" .-> map
-    p3 -. "OrderError" .-> map
-    tx -. "OrderError" .-> map
-    map -. "4xx" .-> client
+    req -->|"token, addressId"| validate
+    validate -->|"userId, addressId"| read
+    read -->|"cart lines + products, address"| check
+    check -->|"lines, address, totals, expiresAt"| claim
+    create -->|"placed order"| publish
+    publish --> res
 ```
 
-The order adapter writes only the order tables. Cart, address and product are reached through
-functions those modules export (spec section 4.4). The event goes through `OrderEventPublisher`.
+The order adapter writes only the order tables. Cart, address and product are reached through the
+functions those modules export (spec section 3).
 
 ## 2. Sequence and failure points
 
@@ -123,8 +105,7 @@ sequenceDiagram
     H-->>C: 201
 ```
 
-When the use case throws an `OrderError`, the router's error middleware maps its code to a status
-(section 7 of the spec): `ADDRESS_NOT_FOUND` → 404, every other code here → 409.
+`ADDRESS_NOT_FOUND` → 404; every other code here → 409.
 
 The reads are advisory: claiming the exact lines and the conditional stock decrement re-check what
 matters inside the transaction. Product name, summary and price are not re-checked; the order keeps
@@ -135,21 +116,21 @@ the values read before the transaction.
 | Boundary              | Data |
 | --------------------- | ---- |
 | Request body          | `addressId` |
-| Auth context          | `userId` (the email passed today is unused and is dropped) |
+| Auth context          | `userId` |
 | Cart read             | `cartId`, lines: `itemId`, `quantity`, product: `id`, `name`, `summary`, `price`, `stock`, `isHidden` |
 | Address read          | `fullName`, `phone`, `city`, `street`, `building` |
 | Calculated            | `subtotal`, `shippingFee` (0), `total`, `expiresAt` (clock + 10 minutes) |
 | Event                 | `orderId` |
 | Response `data.order` | `id`, `status`, `total`, `createdAt` |
 
-## 4. Differences from today
+## 4. Differences from the old code
 
-| Step | Today | Proposed |
-| ---- | ----- | -------- |
-| Cart lines | Cleared last, deleted count ignored | Claimed before stock changes, count checked |
-| Stock | Updated in cart order | Updated in `productId` order |
-| Writes | Order, then items, then stock | Stock first, then the order in one nested write |
-| Transaction | Wraps every read and write | Writes only; reads and validation run before it |
-| Other modules | Order queries their tables directly | Through functions those modules export |
-| Event | Emitted inside the transaction | Published after commit |
-| Errors | `AppError` with a status, thrown from the service | `OrderError` with a code, mapped to a status in the HTTP adapter |
+| Step          | Before                                  | Now |
+| ------------- | --------------------------------------- | --- |
+| Cart lines    | Cleared last, deleted count ignored     | Claimed before stock changes, count checked |
+| Stock         | Updated in cart order                   | Updated in `productId` order |
+| Writes        | Order, then items, then stock           | Stock first, then the order in one nested write |
+| Transaction   | Wrapped every read and write            | Writes only; reads and validation run before it |
+| Other modules | Order queried their tables directly     | Through functions those modules export |
+| Event         | Emitted inside the transaction          | Published after commit |
+| Errors        | `AppError` thrown from the service      | `OrderError` with a code, mapped to a status in the HTTP adapter |
