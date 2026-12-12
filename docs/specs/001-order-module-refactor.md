@@ -252,8 +252,9 @@ Done when:
 
 - `npx tsc --noEmit` and `npm test` pass.
 - No `any` in the module.
-- `core/` imports nothing outside `core/`: a search for `from "express"`, `@prisma`, `bullmq` and
-  `@/` inside `src/modules/order/core` finds nothing.
+- `core/` imports nothing outside `core/`: inside `src/modules/order/core`, a search for
+  `from "express"`, `@prisma` and `bullmq` finds nothing, and every `@/` import starts with
+  `@/modules/order/core/`.
 - Nothing outside `src/modules/order/`, `test/` and `docs/` changed.
 
 ## 10. Deferred (outside this spec)

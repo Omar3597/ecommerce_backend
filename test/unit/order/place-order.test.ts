@@ -1,0 +1,71 @@
+import { describe, it, expect, beforeEach } from "vitest";
+import { PlaceOrder } from "@/modules/order/core/use-cases/place-order";
+import { OrderError } from "@/modules/order/core/domain/order.errors";
+import { ADDRESS, FakeOrderStore, clock, line } from "./fakes";
+
+describe("PlaceOrder", () => {
+  let store: FakeOrderStore;
+  let placeOrder: PlaceOrder;
+
+  beforeEach(() => {
+    store = new FakeOrderStore();
+    store.cart = { id: "cart-1", lines: [line("p1", 2, { price: 500 })] };
+    placeOrder = new PlaceOrder(
+      store,
+      store.publisher(),
+      store.logger(),
+      clock,
+    );
+  });
+
+  const run = () => placeOrder.execute({ userId: "u1", addressId: "a1" });
+
+  const expectCode = async (code: string) => {
+    const err = await run().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(OrderError);
+    expect((err as OrderError).code).toBe(code);
+    expect(store.log).toContain("rollback");
+    expect(store.log.some((entry) => entry.startsWith("publish"))).toBe(false);
+  };
+
+  it("creates the order from the cart and publishes it", async () => {
+    const order = await run();
+
+    expect(order).toMatchObject({ id: "order-1", total: 1000 });
+    expect(store.createdOrder).toEqual({
+      userId: "u1",
+      address: ADDRESS,
+      totals: { subtotal: 1000, shippingFee: 0, total: 1000 },
+      lines: store.cart!.lines,
+      expiresAt: new Date("2026-01-10T12:10:00.000Z"),
+    });
+    expect(store.log).toContain("decrementStock:p1:2");
+    expect(store.log).toContain("clearCart:cart-1");
+    expect(store.log).toContain("publish:order-1");
+  });
+
+  it("fails with CART_EMPTY when there is no cart", async () => {
+    store.cart = null;
+    await expectCode("CART_EMPTY");
+  });
+
+  it("fails with ADDRESS_NOT_FOUND when the address is not the user's", async () => {
+    store.address = null;
+    await expectCode("ADDRESS_NOT_FOUND");
+  });
+
+  it("fails with PRODUCT_UNAVAILABLE for a hidden product", async () => {
+    store.cart = { id: "cart-1", lines: [line("p1", 1, { isHidden: true })] };
+    await expectCode("PRODUCT_UNAVAILABLE");
+  });
+
+  it("fails with INSUFFICIENT_STOCK when the cart asks for too much", async () => {
+    store.cart = { id: "cart-1", lines: [line("p1", 5, { stock: 4 })] };
+    await expectCode("INSUFFICIENT_STOCK");
+  });
+
+  it("fails with STOCK_CHANGED when the conditional decrement misses", async () => {
+    store.outOfStock.add("p1");
+    await expectCode("STOCK_CHANGED");
+  });
+});
