@@ -18,8 +18,6 @@ describe("ExpireOrder", () => {
     store.cancellable = {
       id: "o1",
       userId: "u1",
-      email: "a@b.c",
-      name: "A",
       lines: [{ productId: "p1", quantity: 2 }],
     };
 
@@ -33,8 +31,6 @@ describe("ExpireOrder", () => {
     store.cancellable = {
       id: "o1",
       userId: "u1",
-      email: null,
-      name: null,
       lines: [
         { productId: "p2", quantity: 1 },
         { productId: "p1", quantity: 3 },
@@ -49,8 +45,6 @@ describe("ExpireOrder", () => {
   const pending = () => ({
     id: "o1",
     userId: "u1",
-    email: null,
-    name: null,
     lines: [{ productId: "p1", quantity: 1 }],
   });
 

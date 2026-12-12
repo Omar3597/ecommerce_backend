@@ -24,7 +24,7 @@ describe("PlaceOrder", () => {
     const err = await run().catch((e: unknown) => e);
     expect(err).toBeInstanceOf(OrderError);
     expect((err as OrderError).code).toBe(code);
-    expect(store.log).toContain("rollback");
+    expect(store.log).not.toContain("commit");
     expect(store.log.some((entry) => entry.startsWith("publish"))).toBe(false);
   };
 
@@ -41,6 +41,30 @@ describe("PlaceOrder", () => {
     });
     expect(store.log).toContain("decrementStock:p1:2");
     expect(store.log).toContain("publish:order-1");
+  });
+
+  it("keeps the transaction to the writes: claim, stock, create", async () => {
+    await run();
+
+    const begin = store.log.indexOf("begin");
+    expect(store.log.slice(0, begin)).toEqual([
+      "findCheckoutCart",
+      "findAddress",
+    ]);
+    expect(store.log.slice(begin, store.log.indexOf("commit") + 1)).toEqual([
+      "begin",
+      "claimCartLines:cart-1:1",
+      "decrementStock:p1:2",
+      "createOrder",
+      "commit",
+    ]);
+  });
+
+  it("fails validation without opening a transaction", async () => {
+    store.cart = { id: "cart-1", lines: [line("p1", 5, { stock: 4 })] };
+
+    await expect(run()).rejects.toBeInstanceOf(OrderError);
+    expect(store.log).not.toContain("begin");
   });
 
   it("claims the cart lines before touching stock", async () => {

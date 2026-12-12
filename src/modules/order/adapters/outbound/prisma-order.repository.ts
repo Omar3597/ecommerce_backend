@@ -1,6 +1,8 @@
 import { Prisma, PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { ProductService } from "@/modules/product";
+import { findAddressSnapshot } from "@/modules/address";
+import { deleteExactCartItems, findCartForCheckout } from "@/modules/cart";
+import { returnStock, takeStock } from "@/modules/product";
 import type {
   AddressSnapshot,
   CancelledOrder,
@@ -16,13 +18,8 @@ import type {
   OrderUnitOfWork,
 } from "@/modules/order/core/ports";
 
-const addressSnapshotSelect = {
-  fullName: true,
-  phone: true,
-  city: true,
-  street: true,
-  building: true,
-} satisfies Prisma.AddressSelect;
+// This adapter only touches the order module's own tables. Cart, address and
+// product data go through the functions those modules export.
 
 export const orderDetailsSelect = {
   id: true,
@@ -32,7 +29,15 @@ export const orderDetailsSelect = {
   total: true,
   createdAt: true,
   updatedAt: true,
-  addressSnapshot: { select: addressSnapshotSelect },
+  addressSnapshot: {
+    select: {
+      fullName: true,
+      phone: true,
+      city: true,
+      street: true,
+      building: true,
+    },
+  },
   items: {
     select: {
       id: true,
@@ -52,30 +57,9 @@ const placedOrderSelect = {
   createdAt: true,
 } satisfies Prisma.OrderSelect;
 
-const checkoutCartSelect = {
-  id: true,
-  items: {
-    select: {
-      id: true,
-      quantity: true,
-      product: {
-        select: {
-          id: true,
-          name: true,
-          summary: true,
-          price: true,
-          stock: true,
-          isHidden: true,
-        },
-      },
-    },
-  },
-} satisfies Prisma.CartSelect;
-
 const cancellableOrderSelect = {
   id: true,
   userId: true,
-  user: { select: { email: true, name: true } },
   items: { select: { productId: true, quantity: true } },
 } satisfies Prisma.OrderSelect;
 
@@ -88,6 +72,24 @@ export class PrismaOrderRepository implements OrderRepository {
 
   transaction<T>(work: (uow: OrderUnitOfWork) => Promise<T>): Promise<T> {
     return this.db.$transaction((tx) => work(new PrismaOrderUnitOfWork(tx)));
+  }
+
+  async findCheckoutCart(userId: string): Promise<CheckoutCart | null> {
+    const cart = await findCartForCheckout(userId, this.db);
+    if (!cart) return null;
+
+    return {
+      id: cart.id,
+      lines: cart.items.map((item) => ({
+        itemId: item.id,
+        quantity: item.quantity,
+        product: item.product,
+      })),
+    };
+  }
+
+  findAddress(userId: string, addressId: string): Promise<AddressSnapshot | null> {
+    return findAddressSnapshot(addressId, userId, this.db);
   }
 
   listForUser(userId: string): Promise<OrderDetails[]> {
@@ -125,49 +127,16 @@ export class PrismaOrderRepository implements OrderRepository {
 class PrismaOrderUnitOfWork implements OrderUnitOfWork {
   constructor(private readonly tx: Prisma.TransactionClient) {}
 
-  async findCheckoutCart(userId: string): Promise<CheckoutCart | null> {
-    const cart = await this.tx.cart.findUnique({
-      where: { userId },
-      select: checkoutCartSelect,
-    });
-    if (!cart) return null;
-
-    return {
-      id: cart.id,
-      lines: cart.items.map((item) => ({
-        itemId: item.id,
-        quantity: item.quantity,
-        product: item.product,
-      })),
-    };
+  claimCartLines(cartId: string, lines: CheckoutLine[]): Promise<number> {
+    return deleteExactCartItems(
+      cartId,
+      lines.map((line) => ({ id: line.itemId, quantity: line.quantity })),
+      this.tx,
+    );
   }
 
-  findAddress(userId: string, addressId: string): Promise<AddressSnapshot | null> {
-    return this.tx.address.findFirst({
-      where: { id: addressId, userId },
-      select: addressSnapshotSelect,
-    });
-  }
-
-  async claimCartLines(cartId: string, lines: CheckoutLine[]): Promise<number> {
-    const { count } = await this.tx.cartItem.deleteMany({
-      where: {
-        cartId,
-        OR: lines.map((line) => ({ id: line.itemId, quantity: line.quantity })),
-      },
-    });
-    return count;
-  }
-
-  async decrementStock(productId: string, quantity: number): Promise<boolean> {
-    const { count } = await this.tx.product.updateMany({
-      where: { id: productId, isHidden: false, stock: { gte: quantity } },
-      data: {
-        stock: { decrement: quantity },
-        soldQuantity: { increment: quantity },
-      },
-    });
-    return count === 1;
+  decrementStock(productId: string, quantity: number): Promise<boolean> {
+    return takeStock(productId, quantity, this.tx);
   }
 
   createOrder(order: NewOrder): Promise<PlacedOrder> {
@@ -214,8 +183,8 @@ class PrismaOrderUnitOfWork implements OrderUnitOfWork {
     return toCancelledOrder(order);
   }
 
-  async restoreStock(lines: StockLine[]): Promise<void> {
-    await ProductService.restoreStock(lines, this.tx);
+  restoreStock(lines: StockLine[]): Promise<void> {
+    return returnStock(lines, this.tx);
   }
 }
 
@@ -226,12 +195,5 @@ function toCancelledOrder(order: CancellableOrderRow): CancelledOrder {
       lines.push({ productId: item.productId, quantity: item.quantity });
     }
   }
-
-  return {
-    id: order.id,
-    userId: order.userId,
-    email: order.user?.email ?? null,
-    name: order.user?.name ?? null,
-    lines,
-  };
+  return { id: order.id, userId: order.userId, lines };
 }

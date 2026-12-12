@@ -91,8 +91,6 @@ export type StockLine = { productId: string; quantity: number };
 export type CancelledOrder = {
   id: string;
   userId: string | null;
-  email: string | null;
-  name: string | null;
   lines: StockLine[];
 };
 

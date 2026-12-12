@@ -3,6 +3,7 @@ import { EventBus, type IEventBus } from "@/infra/event-bus";
 import { EVENT_NAMES } from "@/events";
 import type { OrderCreatedPayload } from "@/events/event.types";
 import { JOB_NAMES } from "@/infra/queue";
+import { findUserContact } from "@/modules/user";
 import type { CancelledOrder } from "@/modules/order/core/domain/order";
 import type {
   OrderEventPublisher,
@@ -20,12 +21,15 @@ export class EventBusOrderPublisher implements OrderEventPublisher {
 export class EmailQueueOrderNotifier implements OrderNotifier {
   constructor(private readonly emailQueue: Queue) {}
 
+  /** Runs after the expiry commits, so the contact lookup is outside it. */
   async orderCancelled(order: CancelledOrder): Promise<void> {
+    const contact = order.userId ? await findUserContact(order.userId) : null;
+
     await this.emailQueue.add(JOB_NAMES.EMAIL.ORDER_CANCELLED, {
       orderId: order.id,
       userId: order.userId,
-      email: order.email,
-      name: order.name,
+      email: contact?.email ?? null,
+      name: contact?.name ?? null,
     });
   }
 }

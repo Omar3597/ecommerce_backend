@@ -101,10 +101,12 @@ export class FakeOrderStore implements OrderRepository, OrderUnitOfWork {
   }
 
   async findCheckoutCart(): Promise<CheckoutCart | null> {
+    this.log.push("findCheckoutCart");
     return this.cart;
   }
 
   async findAddress(): Promise<AddressSnapshot | null> {
+    this.log.push("findAddress");
     return this.address;
   }
 

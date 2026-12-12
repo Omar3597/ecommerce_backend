@@ -25,19 +25,24 @@ export class PlaceOrder {
   ) {}
 
   async execute({ userId, addressId }: PlaceOrderInput): Promise<PlacedOrder> {
+    // Reads and validation run outside the transaction. They are advisory:
+    // every write below re-checks its own condition atomically.
+    const cart = ensureCartHasLines(
+      await this.repository.findCheckoutCart(userId),
+    );
+
+    const address = await this.repository.findAddress(userId, addressId);
+    if (!address) {
+      throw new OrderError("ADDRESS_NOT_FOUND", "Address not found");
+    }
+
+    checkLines(cart.lines);
+    const totals = calculateTotals(cart.lines);
+    const expiresAt = orderExpiresAt(this.clock());
+
     const order = await this.repository.transaction(async (uow) => {
-      const cart = ensureCartHasLines(await uow.findCheckoutCart(userId));
-
-      const address = await uow.findAddress(userId, addressId);
-      if (!address) {
-        throw new OrderError("ADDRESS_NOT_FOUND", "Address not found");
-      }
-
-      checkLines(cart.lines);
-      const totals = calculateTotals(cart.lines);
-
-      // Claim the lines before touching stock: a concurrent checkout of the
-      // same cart deletes nothing here and rolls back.
+      // Claim the lines first: a concurrent checkout, or a cart edited since
+      // the read, deletes fewer lines here and rolls back.
       const claimed = await uow.claimCartLines(cart.id, cart.lines);
       if (claimed !== cart.lines.length) {
         throw new OrderError(
@@ -61,7 +66,7 @@ export class PlaceOrder {
         address,
         totals,
         lines: cart.lines,
-        expiresAt: orderExpiresAt(this.clock()),
+        expiresAt,
       });
     });
 

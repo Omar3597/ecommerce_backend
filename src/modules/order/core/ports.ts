@@ -13,6 +13,10 @@ import type {
 export interface OrderRepository {
   /** Runs `work` in one database transaction; any throw rolls it back. */
   transaction<T>(work: (uow: OrderUnitOfWork) => Promise<T>): Promise<T>;
+  /** Advisory read, outside any transaction. */
+  findCheckoutCart(userId: string): Promise<CheckoutCart | null>;
+  /** Advisory read, outside any transaction. */
+  findAddress(userId: string, addressId: string): Promise<AddressSnapshot | null>;
   listForUser(userId: string): Promise<OrderDetails[]>;
   findForUser(userId: string, orderId: string): Promise<OrderDetails | null>;
   /** Returns the number of orders moved. */
@@ -21,10 +25,11 @@ export interface OrderRepository {
   markShippedAsDelivered(createdBefore: Date): Promise<number>;
 }
 
-/** Writes that must share a transaction. Only reachable inside `transaction()`. */
+/**
+ * Writes that must succeed together. Only reachable inside `transaction()`;
+ * each one re-checks its own condition, so reads can stay outside.
+ */
 export interface OrderUnitOfWork {
-  findCheckoutCart(userId: string): Promise<CheckoutCart | null>;
-  findAddress(userId: string, addressId: string): Promise<AddressSnapshot | null>;
   /**
    * Deletes exactly the given cart lines (same id and quantity). Returns how
    * many were deleted; fewer than given means the cart changed meanwhile.

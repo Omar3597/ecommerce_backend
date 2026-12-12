@@ -20,7 +20,8 @@ Goals:
 
 Non-goals:
 
-- Changing any other module, worker, subscriber, the app router or the global error handler.
+- Changing any other module, worker, subscriber, the app router or the global error handler, except
+  adding the functions listed in section 4.4.
 - Database migrations.
 - New features (pagination, user cancellation).
 
@@ -103,15 +104,15 @@ All outbound ports live in this one file:
 ```ts
 interface OrderRepository {
   transaction<T>(work: (uow: OrderUnitOfWork) => Promise<T>): Promise<T>;
+  findCheckoutCart(userId: string): Promise<CheckoutCart | null>;            // outside tx
+  findAddress(userId: string, addressId: string): Promise<AddressSnapshot | null>; // outside tx
   listForUser(userId: string): Promise<OrderDetails[]>;
   findForUser(userId: string, orderId: string): Promise<OrderDetails | null>;
   markPaidAsShipped(): Promise<number>;
   markShippedAsDelivered(createdBefore: Date): Promise<number>;
 }
 
-interface OrderUnitOfWork {            // only reachable inside transaction()
-  findCheckoutCart(userId: string): Promise<CheckoutCart | null>;
-  findAddress(userId: string, addressId: string): Promise<AddressSnapshot | null>;
+interface OrderUnitOfWork {            // only reachable inside transaction(): writes only
   claimCartLines(cartId: string, lines: CheckoutLine[]): Promise<number>;
   decrementStock(productId: string, quantity: number): Promise<boolean>;
   createOrder(order: NewOrder): Promise<PlacedOrder>;
@@ -128,9 +129,26 @@ type Clock = () => Date;
 Signatures are indicative; the exact types are settled during implementation.
 
 - One repository port for the whole module. Writes that must share a transaction are only reachable
-  through `OrderUnitOfWork`, so a use case cannot run them outside one by mistake.
-- `restoreStock` is implemented in the Prisma adapter by calling `ProductService.restoreStock` from
-  `@/modules/product`, as today. The product module does not change.
+  through `OrderUnitOfWork`, so a use case cannot run them outside one by mistake. Reads live on
+  `OrderRepository` and run outside the transaction.
+
+### 4.4 Other modules' tables
+
+The order adapters query only the order module's own tables (`orders`, `order_items`,
+`order_address_snapshots`, `ordered_product_snapshot`). Anything else goes through a function the owning
+module adds to its repository and exports from its `index.ts`. Each one takes an optional
+`db: Prisma.TransactionClient | PrismaClient` so it can join the order transaction.
+
+| Module  | Function | Used by |
+| ------- | -------- | ------- |
+| cart    | `findCartForCheckout(userId, db?)` | `findCheckoutCart` |
+| cart    | `deleteExactCartItems(cartId, items, db?)` | `claimCartLines` |
+| address | `findAddressSnapshot(addressId, userId, db?)` | `findAddress` |
+| product | `takeStock(productId, quantity, db?)` | `decrementStock` |
+| product | `returnStock(items, db?)` | `restoreStock` (replaces `ProductService.restoreStock`) |
+| user    | `findUserContact(userId, db?)` | the cancellation email notifier |
+
+These functions are added at the end of each repository file; the rest of those modules is unchanged.
 - `OrderLogger` is satisfied by the pino child logger as is. `Clock` makes expiry and delivery times
   testable.
 
@@ -140,21 +158,29 @@ Signatures are indicative; the exact types are settled during implementation.
 
 Input: `userId`, `addressId`.
 
-Inside `repository.transaction(uow => …)`:
+Before the transaction (reads and validation, no locks held):
 
 1. `findCheckoutCart`. Missing or empty → `CART_EMPTY`.
 2. `findAddress` (scoped to the user) → `ADDRESS_NOT_FOUND` if null.
 3. Domain: check every line and calculate totals → `PRODUCT_UNAVAILABLE` or `INSUFFICIENT_STOCK`.
+   Compute `expiresAt` from the clock.
+
+Inside `repository.transaction(uow => …)`, writes only:
+
 4. `claimCartLines`: delete exactly the line ids read, matching their quantities. Count differs from the
-   number read → `CART_CHANGED`, and the transaction rolls back.
+   number read (concurrent checkout, or the cart was edited after step 1) → `CART_CHANGED`, roll back.
 5. `decrementStock` per line, **sorted by `productId`**. Any `false` → `STOCK_CHANGED`.
-6. `createOrder`: order, address snapshot, items and product snapshots in one nested write (`PENDING`,
-   `expiresAt` from the clock).
+6. `createOrder`: order, address snapshot, items and product snapshots in one nested write (`PENDING`).
 
 After commit:
 
 7. Log "Order created" and call `orderCreated(orderId)`. A publish error is logged and the use case
    still returns the order, because the order exists.
+
+The reads in steps 1–3 are advisory. Correctness rests on the writes: step 4 proves the cart lines are
+unchanged, and step 5 re-checks visibility and stock atomically. What is not re-checked is the product's
+name, summary and price: a change between step 1 and step 6 is not seen, and the order snapshots the
+values read in step 1.
 
 Step 5 is a deliberate exception to "no queries inside loops": each line needs its own atomic condition.
 
@@ -162,10 +188,11 @@ Step 5 is a deliberate exception to "no queries inside loops": each line needs i
 
 Input: `orderId`. Safe to run more than once.
 
-1. In a transaction, `cancelIfPending` (`updateMany` on `PENDING → CANCELLED`, then read the items and
-   the user's contact). Null → stop.
+1. In a transaction, `cancelIfPending` (`updateMany` on `PENDING → CANCELLED`, then read the order's
+   items). Null → stop.
 2. In the same transaction, `restoreStock` with lines sorted by `productId`.
-3. After commit, `orderCancelled(...)`. A failure is logged (decision 3).
+3. After commit, `orderCancelled(...)`. The notifier looks up the user's name and email here, outside
+   the transaction, then queues the email. A failure is logged (decision 3).
 
 ### 5.3 AdvanceShipping (`order-lifecycle.ts`)
 
@@ -255,7 +282,8 @@ Done when:
 - `core/` imports nothing outside `core/`: inside `src/modules/order/core`, a search for
   `from "express"`, `@prisma` and `bullmq` finds nothing, and every `@/` import starts with
   `@/modules/order/core/`.
-- Nothing outside `src/modules/order/`, `test/` and `docs/` changed.
+- Nothing outside `src/modules/order/`, `test/` and `docs/` changed, except the section 4.4 functions.
+- The order adapters query no table outside the order module.
 
 ## 10. Deferred (outside this spec)
 
