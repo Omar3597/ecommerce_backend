@@ -18,20 +18,28 @@ export class ExpireOrder {
   ) {}
 
   async execute(orderId: string): Promise<void> {
-    await this.repository.transaction(async (uow) => {
-      const cancelled = await uow.cancelIfPending(orderId);
-      if (!cancelled) return;
+    const cancelled = await this.repository.transaction(async (uow) => {
+      const order = await uow.cancelIfPending(orderId);
+      if (!order) return null;
 
-      await uow.restoreStock(
-        sortByProductId(cancelled.lines, (l) => l.productId),
-      );
-
-      this.logger.info(
-        { action: "EXPIRE_ORDER", orderId },
-        "Order expired and stock restored",
-      );
-      await this.notifier.orderCancelled(cancelled);
+      await uow.restoreStock(sortByProductId(order.lines, (l) => l.productId));
+      return order;
     });
+    if (!cancelled) return;
+
+    // Committed: a failed notification must not undo the cancellation.
+    this.logger.info(
+      { action: "EXPIRE_ORDER", orderId },
+      "Order expired and stock restored",
+    );
+    try {
+      await this.notifier.orderCancelled(cancelled);
+    } catch (err) {
+      this.logger.error(
+        { err, orderId },
+        "Failed to queue order cancelled email",
+      );
+    }
   }
 }
 

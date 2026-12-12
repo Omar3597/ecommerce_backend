@@ -46,6 +46,45 @@ describe("ExpireOrder", () => {
     expect(store.log).toContain("restoreStock:p1:3,p2:1");
   });
 
+  const pending = () => ({
+    id: "o1",
+    userId: "u1",
+    email: null,
+    name: null,
+    lines: [{ productId: "p1", quantity: 1 }],
+  });
+
+  it("notifies only after the transaction commits", async () => {
+    store.cancellable = pending();
+
+    await new ExpireOrder(store, store.notifier(), store.logger()).execute("o1");
+
+    expect(store.log.indexOf("notify:o1")).toBeGreaterThan(
+      store.log.indexOf("commit"),
+    );
+  });
+
+  it("notifies nobody when the commit fails", async () => {
+    store.cancellable = pending();
+    store.failCommit = true;
+
+    await expect(
+      new ExpireOrder(store, store.notifier(), store.logger()).execute("o1"),
+    ).rejects.toThrow("commit failed");
+    expect(store.log.some((e) => e.startsWith("notify"))).toBe(false);
+  });
+
+  it("keeps the cancellation and logs when the notification fails", async () => {
+    store.cancellable = pending();
+    const logger = store.logger();
+
+    await expect(
+      new ExpireOrder(store, store.notifier(true), logger).execute("o1"),
+    ).resolves.toBeUndefined();
+    expect(store.log).toContain("commit");
+    expect(logger.errors).toHaveLength(1);
+  });
+
   it("does nothing when the order is not pending", async () => {
     await new ExpireOrder(store, store.notifier(), store.logger()).execute("o1");
 
