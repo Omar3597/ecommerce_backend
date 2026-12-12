@@ -52,16 +52,12 @@ export class AdvanceShipping {
   ) {}
 
   async execute(): Promise<void> {
-    try {
-      const shipped = await this.repository.markPaidAsShipped();
-      this.logger.info({ count: shipped }, "Orders marked as SHIPPED");
+    const shipped = await this.repository.markPaidAsShipped();
+    this.logger.info({ count: shipped }, "Orders marked as SHIPPED");
 
-      const delivered = await this.repository.markShippedAsDelivered(
-        deliveryThreshold(this.clock()),
-      );
-      this.logger.info({ count: delivered }, "Orders marked as DELIVERED");
-    } catch (err) {
-      this.logger.error({ err }, "Shipping simulator job failed");
-    }
+    const delivered = await this.repository.markShippedAsDelivered(
+      deliveryThreshold(this.clock()),
+    );
+    this.logger.info({ count: delivered }, "Orders marked as DELIVERED");
   }
 }

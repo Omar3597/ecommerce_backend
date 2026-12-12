@@ -105,6 +105,17 @@ describe("AdvanceShipping", () => {
   });
 });
 
+describe("AdvanceShipping failures", () => {
+  it("lets a database error reach the job runner", async () => {
+    const store = new FakeOrderStore();
+    store.failShipping = true;
+
+    await expect(
+      new AdvanceShipping(store, store.logger(), clock).execute(),
+    ).rejects.toThrow("db down");
+  });
+});
+
 describe("OrderQueries", () => {
   it("fails with ORDER_NOT_FOUND for an unknown order", async () => {
     const queries = new OrderQueries(new FakeOrderStore());
