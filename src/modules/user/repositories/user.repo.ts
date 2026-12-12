@@ -1,4 +1,5 @@
-import { prisma } from "../../../lib/prisma";
+import type { Prisma, PrismaClient } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
 
 const userSelect = {
   id: true,
@@ -52,4 +53,17 @@ export class UserRepo {
       },
     });
   }
+}
+
+// ─── Used by the order module (notifications) ────────────────────────────────
+
+/** Name and email to notify a user; `null` if the user is gone. */
+export function findUserContact(
+  userId: string,
+  db: Prisma.TransactionClient | PrismaClient = prisma,
+) {
+  return db.user.findUnique({
+    where: { id: userId },
+    select: { email: true, name: true },
+  });
 }

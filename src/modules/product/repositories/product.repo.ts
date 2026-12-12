@@ -1,10 +1,11 @@
-import { prisma } from "../../../lib/prisma";
-import { buildPrismaArgs } from "../../../shared/utils/query.engine";
-import { productQuery } from "../utils/product.query";
+import type { PrismaClient } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { buildPrismaArgs } from "@/shared/utils/query.engine";
+import { productQuery } from "@/modules/product/utils/product.query";
 import {
   CreateProductInput,
   UpdateProductInput,
-} from "../validators/product.validator";
+} from "@/modules/product/validators/product.validator";
 import { Prisma } from "@prisma/client";
 
 const productAdminSelect: Prisma.ProductSelect = {
@@ -226,6 +227,45 @@ export class ProductRepo {
         category: { isHidden: false },
       },
       select: productDetailsSelect,
+    });
+  }
+}
+
+// ─── Used by the order module (stock) ────────────────────────────────────────
+
+type Db = Prisma.TransactionClient | PrismaClient;
+
+/**
+ * Takes `quantity` units if the product is visible and has enough stock.
+ * Returns `false` when nothing was taken.
+ */
+export async function takeStock(
+  productId: string,
+  quantity: number,
+  db: Db = prisma,
+): Promise<boolean> {
+  const { count } = await db.product.updateMany({
+    where: { id: productId, isHidden: false, stock: { gte: quantity } },
+    data: {
+      stock: { decrement: quantity },
+      soldQuantity: { increment: quantity },
+    },
+  });
+  return count === 1;
+}
+
+/** Gives stock back, in the order given. */
+export async function returnStock(
+  items: { productId: string; quantity: number }[],
+  db: Db = prisma,
+): Promise<void> {
+  for (const item of items) {
+    await db.product.updateMany({
+      where: { id: item.productId },
+      data: {
+        stock: { increment: item.quantity },
+        soldQuantity: { decrement: item.quantity },
+      },
     });
   }
 }
