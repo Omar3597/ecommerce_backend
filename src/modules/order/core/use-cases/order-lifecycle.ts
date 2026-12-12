@@ -52,12 +52,13 @@ export class AdvanceShipping {
   ) {}
 
   async execute(): Promise<void> {
-    const shipped = await this.repository.markPaidAsShipped();
-    this.logger.info({ count: shipped }, "Orders marked as SHIPPED");
-
+    // Deliver before shipping, so an order moves at most one step per run.
     const delivered = await this.repository.markShippedAsDelivered(
       deliveryThreshold(this.clock()),
     );
     this.logger.info({ count: delivered }, "Orders marked as DELIVERED");
+
+    const shipped = await this.repository.markPaidAsShipped();
+    this.logger.info({ count: shipped }, "Orders marked as SHIPPED");
   }
 }

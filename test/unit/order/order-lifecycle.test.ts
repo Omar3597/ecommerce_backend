@@ -98,10 +98,10 @@ describe("AdvanceShipping", () => {
 
     await new AdvanceShipping(store, store.logger(), clock).execute();
 
-    expect(store.log).toContain("markPaidAsShipped");
-    expect(store.log).toContain(
+    expect(store.log).toEqual([
       "markShippedAsDelivered:2026-01-07T12:00:00.000Z",
-    );
+      "markPaidAsShipped",
+    ]);
   });
 });
 

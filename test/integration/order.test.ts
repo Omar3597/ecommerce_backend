@@ -561,6 +561,16 @@ describe("Order Integration Tests", () => {
       expect(await statusOf(id)).toBe("DELIVERED");
     });
 
+    it("moves an old PAID order only one step per run", async () => {
+      const id = await seedWithStatus("PAID", 5);
+
+      await new ShippingSimulatorService().simulate();
+      expect(await statusOf(id)).toBe("SHIPPED");
+
+      await new ShippingSimulatorService().simulate();
+      expect(await statusOf(id)).toBe("DELIVERED");
+    });
+
     it("keeps recent SHIPPED orders and PENDING orders as they are", async () => {
       const shipped = await seedWithStatus("SHIPPED", 1);
       const pending = await seedWithStatus("PENDING", 5);
