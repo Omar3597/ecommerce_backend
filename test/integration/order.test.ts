@@ -182,13 +182,13 @@ describe("Order Integration Tests", () => {
       expect(response.status).toBe(401);
     });
 
-    it("returns 404 when the cart is empty", async () => {
+    it("returns 409 when the cart is empty", async () => {
       const { user, token } = await seedUser();
       const { address } = await seedAddress(user.id);
 
       const response = await placeOrder(token, address.id);
 
-      expect(response.status).toBe(404);
+      expect(response.status).toBe(409);
       expect(response.body).toMatchObject({
         status: "fail",
         message: "Cart is empty",
@@ -217,14 +217,14 @@ describe("Order Integration Tests", () => {
       expect(await prisma.order.count()).toBe(0);
     });
 
-    it("returns 404 when a product is hidden", async () => {
+    it("returns 409 when a product is hidden", async () => {
       const { token, address } = await seedOrderPrerequisites({
         isHidden: true,
       });
 
       const response = await placeOrder(token, address.id);
 
-      expect(response.status).toBe(404);
+      expect(response.status).toBe(409);
       expect(response.body).toMatchObject({
         status: "fail",
         message: "One or more products are unavailable",
@@ -232,7 +232,7 @@ describe("Order Integration Tests", () => {
       expect(await prisma.order.count()).toBe(0);
     });
 
-    it("returns 400 when stock is too low and changes nothing", async () => {
+    it("returns 409 when stock is too low and changes nothing", async () => {
       const { token, address, product, cart } = await seedOrderPrerequisites(
         { stock: 1 },
         2,
@@ -240,7 +240,7 @@ describe("Order Integration Tests", () => {
 
       const response = await placeOrder(token, address.id);
 
-      expect(response.status).toBe(400);
+      expect(response.status).toBe(409);
       expect(response.body).toMatchObject({
         status: "fail",
         message: `Not enough stock for: ${product.name}`,

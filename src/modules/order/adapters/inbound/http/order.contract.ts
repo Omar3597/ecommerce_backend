@@ -24,10 +24,10 @@ export const getOrderByIdSchema = z.object({
 // ─── Errors ──────────────────────────────────────────────────────────────────
 
 export const ORDER_ERROR_STATUS: Record<OrderErrorCode, number> = {
-  CART_EMPTY: 404,
+  CART_EMPTY: 409,
   ADDRESS_NOT_FOUND: 404,
-  PRODUCT_UNAVAILABLE: 404,
-  INSUFFICIENT_STOCK: 400,
+  PRODUCT_UNAVAILABLE: 409,
+  INSUFFICIENT_STOCK: 409,
   CART_CHANGED: 409,
   STOCK_CHANGED: 409,
   ORDER_NOT_FOUND: 404,
